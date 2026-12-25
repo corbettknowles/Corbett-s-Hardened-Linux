@@ -1,0 +1,51 @@
+from common import *
+E=db(l/'input-elf.json');fix=[];bk=[];lic=[];ed=[];diff=[];seen={};srcs=db(l/'sources.json')
+for m in mods:
+ src,b=sources(m);base=p/m/'staging';to=stage/m
+ assert not to.exists()
+ shutil.copytree(base,to,symlinks=True)
+ for f in files(base):
+  rel=f.relative_to(base);q=to/rel
+  assert (os.readlink(f)==os.readlink(q) and q.resolve(strict=True).is_relative_to(to)) if f.is_symlink() else filecmp.cmp(f,q,shallow=False)
+  assert (f.lstat().st_mode,f.lstat().st_mtime_ns)==(q.lstat().st_mode,q.lstat().st_mtime_ns)
+  e=E.get(str(rel),[None,{}])[1];rp=e.get('rpath',[])+e.get('runpath',[])
+  if rp:
+   assert all(i in [str(h/'kde/usr/lib'),str(p/'kpty/staging/usr/lib')] for t in rp for i in t.split(':'))
+   dest=r/'before-relocation'/m/rel;save(q,dest);bk.append((f,q,dest,'cmp mode mtime PASS','remove absolute development RUNPATH from new payload'))
+   fix.append('file(RPATH_REMOVE FILE "'+str(q)+'")\n');ed.append((m,rel,':'.join(rp),'none'))
+ dst=to/'usr/share/licenses'/m
+ if 'whisker' in m:
+  lst=[P('/usr/share/licenses/spdx/GPL-2.0-or-later.txt')]
+ else:
+  lst=[a for a in src.iterdir() if a.is_file() and re.match(r'^(COPYING|LICENSE|AUTHORS|OFL)([_.-]|$)',a.name)] + files(src/'LICENSES')
+ for a in lst:
+  target=dst/a.name
+  if target.exists():assert filecmp.cmp(a,target,shallow=False),(a,target)
+  else:
+   assert a.resolve().is_relative_to(src) or 'whisker' in m
+   save(a.resolve(),target)
+  lic.append((m,a,target))
+ assert list(dst.iterdir())
+ for f in files(to):
+  s=str(f.relative_to(to));assert s.startswith(('usr/','etc/','var/')) and not s.startswith('usr/local/')
+  assert s not in seen;seen[s]=m
+ print(m,'matched original, including links and modes',len(files(base)),'licenses',len(lst))
+table(l/'pre-edit-backup.tsv',bk);table(l/'licenses.tsv',lic);table(l/'runpaths.tsv',ed);dump(l/'staged-files.json',seen)
+new(l/'relocate.cmake',''.join(fix))
+assert len(fix)==7
+sp.run(['cmake','-P',l/'relocate.cmake'],check=True)
+for m,rel,rp,_ in ed:
+ a=E[str(rel)][1];b=elf(stage/m/rel)
+ for t in a:
+  if a[t]!=b[t]:
+   assert t in ('rpath','runpath') and b[t]==[];diff.extend(['--- '+str(p/m/'staging'/rel),'+++ '+str(stage/m/rel),'@@ -1 +1 @@','-'+t+'='+rp,'+'+t+'=<absent>'])
+ assert not leak(stage/m/rel)
+new(l/'relocation.diff','\n'.join(diff)+'\n')
+for m in ('garcon','exo'):
+ arc=next(P('/var/cache/pacman/pkg').glob(m+'-4.20.0-2-x86_64.pkg.tar.zst'))
+ for x in cmd('bsdtar','-tf',arc).splitlines():
+  if re.match(r'^usr/lib/lib[\w.-]+\.so\.\d+\.\d+\.\d+$',x):
+   f=v/'reference'/m/x;f.parent.mkdir(exist_ok=True,parents=True)
+   with f.open('xb') as of:sp.run(['bsdtar','-xOf',arc,x],stdout=of,check=True)
+   print(arc.name,elf(f)['soname'])
+print('all staged',len(seen))

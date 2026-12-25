@@ -1,0 +1,26 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/xfce4-whiskermenu-plugin at 932bda9824783b2e1c28f7424e360589340957f0
+# Original build tools (see records for feature choices): git meson ninja
+pkgname=xfce4-whiskermenu-plugin
+pkgver=2.10.0.dev.r65.g932bda9824
+pkgrel=1.1
+pkgdesc='Menu for Xfce4 (CHL development snapshot)'
+arch=(x86_64)
+url=https://docs.xfce.org/panel-plugins/xfce4-whiskermenu-plugin/start
+license=(GPL-2.0-or-later)
+makedepends=(coreutils python libarchive zstd)
+optdepends=('mugshot: Update user details')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(cd5200d78fd76eb1462c2f1c45bcdf1869aad7458c1afe211852147176585eeb e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=(accountsservice cairo exo garcon 'gdk-pixbuf2>=2.42.10' 'glib2>=2.80' glibc 'gtk3>=3.24.41' libgcc libstdc++ 'libxfce4ui>=4.21.11.dev.r26.g5b1ccb4a14' 'libxfce4util>=4.21.2.dev.r3.g820114d816' 'xfce4-panel>=4.21.4.dev.r8.g50cc65dacb' 'xfconf>=4.21.3.dev.r9.g363eabbcac')
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

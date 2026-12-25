@@ -1,0 +1,64 @@
+from common import *
+import tempfile
+plan=db(v/'plan.json');fs=db(l/'staged-files.json');byfile=rows(v/'direct-providers.tsv');prov=rows(v/'dependency-closure.tsv')
+assert not rows(v/'cross-owner.tsv') and not rows(v/'undefined.tsv') and not rows(v/'private-issues.tsv')
+assert not any(x[2] or x[3] for x in rows(v/'legacy-consumers.tsv'))
+work=P(tempfile.mkdtemp(prefix='archpkg.',dir='/var/tmp'))
+new(l/'makepkg-workdir',str(work)+'\n')
+(work/'empty').mkdir(mode=0o700)
+srcs=db(l/'sources.json')
+extras=[]
+for m,t in {'xfce4-settings':['LGPL-2.0-or-later','GPL-2.0-or-later'],'libxfce4util':['GPL-2.0-or-later'],'libxfce4ui':['GPL-2.0-or-later'],'xfconf':['LGPL-2.0-or-later'],'libxfce4windowing':['LGPL-2.1-or-later']}.items():
+ dst=stage/m/'usr/share/licenses'/m
+ for a in t:
+  src=P('/usr/share/licenses/spdx')/(a+'.txt')
+  save(src,dst/src.name);extras.append((m,src,dst/src.name))
+ if m=='xfce4-settings':
+  src=h/'xfce4-settings/common/libinput-properties.h';fn=dst/'MIT-libinput-properties.txt'
+  new(fn,src.read_text().split('*/',1)[0]+'*/\n');extras.append((m,src,fn))
+table(l/'license-additions.tsv',extras)
+def digest(f):
+ with f.open('rb') as io:return hashlib.file_digest(io,'sha256').hexdigest()
+def arr(args):return '('+' '.join(map(shlex.quote,args))+')'
+final={};paths=[];stamp=[];prs=db(prior/'paths.json')
+for m,x in plan.items():
+ base=w/'recipes'/m;base.mkdir()
+ workdir=work/m;workdir.mkdir()
+ payload=stage/m
+ data={}
+ for f in files(payload):
+  k=str(f.relative_to(payload));assert k not in final and k not in prs,k
+  final[k]=m
+  val='link '+os.readlink(f) if f.is_symlink() else digest(f)
+  data[k]=[stat.S_IMODE(f.lstat().st_mode),val]
+  stamp.append((m,k,oct(data[k][0]),val))
+ providers=[a[1:] for a in prov if a[0]==m]
+ for who,rel,son,name in byfile:
+  if who==m and name!=m:assert name in {b[1] for b in providers},(who,son,name)
+ assert all(b[1] for b in providers)
+ seal={'commit':x['commit'],'payload':data,'depends':x['depends'],'providers':providers}
+ dump(base/'payload.json',seal);save(l/'check-input.py',base/'check-input.py')
+ text='# CHL native packaging from the retained installation tree. No compilation.\n# Source '+srcs[m]['source'].replace(str(h)+'/','~/')+' at '+x['commit']+'\n# Original build tools (see records for feature choices): '+' '.join(x['upstream_build'])+'\n'
+ for k in ['pkgname','pkgver','pkgrel','pkgdesc','arch','url','license','makedepends','backup','optdepends']:
+  if x[k]:text+=k+'='+(arr(x[k]) if isinstance(x[k],list) else shlex.quote(x[k]))+'\n'
+ text+="options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')\nCOMPRESSZST=(zstd -c -T2 -)\nsource=('payload.json' 'check-input.py')\nsha256sums="+arr([digest(base/n) for n in ('payload.json','check-input.py')])+"\n"
+ text+="""
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends="""+arr(x['depends'])+"""
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}
+"""
+ new(base/'PKGBUILD',text);sp.run(['bash','-n',base/'PKGBUILD'],check=True)
+ for n in ('PKGBUILD','payload.json','check-input.py'):save(base/n,workdir/n)
+ for d in [base,workdir]:(d/'payload').symlink_to(payload,target_is_directory=True)
+ sp.run(['python','-B',base/'check-input.py',payload,base/'payload.json'],check=True)
+ pkg=out/(m+'-'+x['pkgver']+'-'+x['pkgrel']+'-'+x['arch'][0]+'.pkg.tar.zst')
+ assert not pkg.exists()
+ paths.append((m,pkg,base/'PKGBUILD',payload,workdir))
+table(l/'package-locations.tsv',paths);table(v/'payload-manifest.tsv',stamp);dump(v/'owners-final.json',final)
+print('ready',len(paths),'files and symlinks',len(final),'work',work)

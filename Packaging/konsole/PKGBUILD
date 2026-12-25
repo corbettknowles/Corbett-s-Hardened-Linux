@@ -1,0 +1,26 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/konsole at 205ade03edd5ae3a404708b8fa355753daaf5301
+# Original build tools (see records for feature choices): cmake extra-cmake-modules kdoctools ninja qt6-tools
+pkgname=konsole
+pkgver=26.12.0
+pkgrel=1.1
+pkgdesc='KDE terminal emulator (CHL)'
+arch=(x86_64)
+url=https://apps.kde.org/konsole/
+license=(GPL-2.0-or-later LGPL-2.0-only MIT)
+makedepends=(coreutils python libarchive zstd)
+optdepends=('keditbookmarks: to manage bookmarks')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(33137aaa90b6faf900e4c5d30d1a6db2c0a262e7200303a362fd264a7a30b9ae e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=('attica>=6.29.0' glibc icu 'kbookmarks>=6.29.0' 'kcolorscheme>=6.29.0' 'kcompletion>=6.29.0' 'kconfig>=6.29.0' 'kconfigwidgets>=6.29.0' 'kcoreaddons>=6.29.0' 'kcrash>=6.29.0' 'kdbusaddons>=6.29.0' 'kglobalaccel>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kiconthemes>=6.29.0' 'kio>=6.29.0' 'kjobwidgets>=6.29.0' 'knewstuff>=6.29.0' 'knotifications>=6.29.0' 'knotifyconfig>=6.29.0' 'kparts>=6.29.0' 'kpty>=6.29.0' 'kservice>=6.29.0' 'ktextwidgets>=6.29.0' 'kwidgetsaddons>=6.29.0' 'kwindowsystem>=6.29.0' 'kxmlgui>=6.29.0' libgcc libglvnd libssh libstdc++ 'libx11>=1.8.7' 'libxkbcommon>=1.6' 'qt6-base>=6.12' 'qt6-multimedia>=6.12' sh 'sonnet>=6.29.0')
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

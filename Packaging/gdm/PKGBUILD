@@ -1,0 +1,103 @@
+
+# CHL customized GDM
+# Based on the official Arch Linux packaging recipe
+
+pkgbase=gdm
+pkgname=(gdm libgdm)
+pkgver=51.2
+pkgrel=1.1
+pkgdesc="CHL display manager and login screen"
+url="https://gitlab.gnome.org/GNOME/gdm"
+arch=(x86_64)
+license=(GPL-2.0-or-later)
+options=('!strip' '!debug')
+
+package_gdm() {
+  depends=(
+    accountsservice
+    at-spi2-core
+    audit
+    bash
+    gdk-pixbuf2
+    glib2
+    glibc
+    gnome-session
+    gnome-shell
+    json-glib
+    keyutils
+    libcanberra
+    libgcc
+    libgudev
+    libxau
+    libxcb
+    pam
+    polkit
+    systemd
+    systemd-libs
+    upower
+    'libselinux>=3.12'
+    plymouth
+    "libgdm=${pkgver}-${pkgrel}"
+  )
+
+  optdepends=('fprintd: fingerprint authentication')
+
+  backup=(
+    etc/gdm/Xsession
+    etc/gdm/custom.conf
+    etc/pam.d/gdm-autologin
+    etc/pam.d/gdm-fingerprint
+    etc/pam.d/gdm-launch-environment
+    etc/pam.d/gdm-password
+    etc/pam.d/gdm-smartcard
+  )
+
+  groups=(gnome)
+
+  cp -a "$startdir/staging/." "$pkgdir/"
+
+  cd "$pkgdir"
+
+  rm -rf usr/include/gdm
+  rm -f usr/lib/libgdm.so*
+  rm -f usr/lib/girepository-1.0/Gdm-1.0.typelib
+  rm -f usr/lib/pkgconfig/gdm.pc
+  rm -f usr/lib/pkgconfig/gdm-pam-extensions.pc
+  rm -f usr/share/gir-1.0/Gdm-1.0.gir
+  rm -f usr/share/glib-2.0/schemas/org.gnome.login-screen.gschema.xml
+
+  install -Dm644 /dev/stdin usr/lib/sysusers.d/gdm.conf <<END
+g gdm 120 -
+END
+
+  mkdir -p var/lib/gdm
+}
+
+package_libgdm() {
+  pkgdesc="CHL GDM support library"
+
+  depends=(
+    dconf
+    glib2
+    glibc
+    libgcc
+    libg{lib,object,io}-2.0.so
+    libsystemd.so
+    systemd-libs
+  )
+
+  provides=(libgdm.so)
+
+  cd "$startdir/staging"
+
+  cp -a --parents \
+    usr/include/gdm \
+    usr/lib/libgdm.so* \
+    usr/lib/girepository-1.0/Gdm-1.0.typelib \
+    usr/lib/pkgconfig/gdm.pc \
+    usr/lib/pkgconfig/gdm-pam-extensions.pc \
+    usr/share/gir-1.0/Gdm-1.0.gir \
+    usr/share/glib-2.0/schemas/org.gnome.login-screen.gschema.xml \
+    "$pkgdir/"
+}
+

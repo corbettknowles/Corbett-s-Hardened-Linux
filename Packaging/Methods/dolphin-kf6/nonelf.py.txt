@@ -1,0 +1,75 @@
+from pathlib import Path as P
+import csv,os,re,stat,shutil,sys,subprocess as sp,collections,datetime
+p=P.cwd();l=P(sys.argv[1]);x=P(sys.argv[2]);h=P('@WORKSPACE@');s=h/'dolphin';b=s/'build-chl';k=h/'kde/usr'
+assert p==h/'chl-packages/dolphin' and x.resolve().parent==p/'staging'
+def rows(f):
+ return [z.split('\t') for z in f.read_text().splitlines()]
+def record(f,text):
+ with f.open('x') as fd:fd.write(text)
+def rewrite(a):
+ return a.replace('lib/libexec/kf6/','lib/kf6/').replace('lib/plugins/','lib/qt6/plugins/').replace('lib/qml/','lib/qt6/qml/')
+def copy(src,dst,program=False):
+ dst.parent.mkdir(parents=True,exist_ok=True)
+ assert not dst.exists() and not dst.is_symlink(),dst
+ if src.is_symlink():
+  assert not os.readlink(src).startswith('/') and (src.parent/os.readlink(src)).exists()
+  os.symlink(os.readlink(src),dst)
+ else:
+  assert src.resolve()==src and src.is_file(),src
+  data=src.read_bytes();original=data
+  if dst.suffix in ['.cmake','.pc','.service','.desktop','.conf','.sh','.pri','.prl','.ini','.xml','.json']:
+   data=rewrite(data.decode().replace(str(k),'/usr')).encode()
+  assert b'@WORKSPACE@' not in data and '@WORKSPACE@'.encode('utf-16-le') not in data,src
+  if data!=original:diffs.append((src,dst))
+  with dst.open('xb') as f:f.write(data)
+  dst.chmod(0o755 if program or src.stat().st_mode&0o111 else 0o644)
+  shutil.copystat(src,dst) if not program and data==original and stat.S_IMODE(src.stat().st_mode) in [0o644,0o755] else None
+mods=sorted({r[1] for r in rows(l/'kf6-inputs.tsv')[1:]})
+assert len(mods)==28
+exclude=[];diffs=[];fileplan=[];elfplan=[]; owners={};main={};sources=[]
+info={(r[0],r[1]):P(r[2]) for r in rows(l/'build-elf.tsv')}
+assert len(info)==122
+replace={'lib/libKF6ConfigCore.so.6.29.0','lib/libKF6Crash.so.6.29.0','lib/libKF6FileMetaData.so.6.29.0','lib/libKF6KIOCore.so.6.29.0','lib/libKF6SonnetCore.so.6.29.0','lib/libexec/kf6/kconf_update','lib/plugins/kf6/kfilemetadata/kfilemetadata_popplerextractor.so','lib/plugins/kf6/kfilemetadata/kfilemetadata_ffmpegextractor.so'}
+
+import difflib
+out=p/'staging';(out/'frameworks').mkdir();(out/'dolphin').mkdir()
+def folder(mod):
+ return out/'frameworks'/mod if mod!='dolphin' else out/'dolphin'
+for mod,key,src,kind in rows(l/'nonelf-plan.tsv'):
+ dst=folder(mod)/key
+ if kind=='GENERATED_LINK':
+  assert src=='/usr/share/applications/org.kde.dolphin.desktop'
+  dst.parent.mkdir(exist_ok=True,parents=True)
+  os.symlink(src,dst)
+ else:copy(P(src),dst,kind=='PROGRAM')
+print('Non-ELF staging complete, text relocations',len(diffs))
+with (l/'path-fixes.diff').open('x') as fd:
+ for old,new in diffs:
+  fd.writelines(difflib.unified_diff(old.read_text().splitlines(True),new.read_text().splitlines(True),str(old),str(new)))
+for mod in mods+['dolphin']:
+ project=s if mod=='dolphin' else h/'kde/src'/mod
+ rev=sp.check_output(['git','-C',project,'rev-parse','HEAD'],text=True).strip()
+ state=sp.check_output(['git','-C',project,'status','--porcelain=v1','--untracked-files=no'],text=True)
+ sources.append((mod,rev,'clean' if not state else 'see source differences'))
+ if state:
+  patch=sp.check_output(['git','-C',project,'diff','--no-ext-diff','--no-textconv','--binary','HEAD','--'])
+  with (l/(mod+'.patch')).open('xb') as fd:fd.write(patch)
+ lic=folder(mod)/'usr/share/licenses'/mod
+ for f in (project/'LICENSES').iterdir():
+  if f.is_file():copy(f,lic/'LICENSES'/f.name)
+ for fn in ('COPYING','COPYING.LIB','LICENSE','REUSE.toml','.reuse/dep5','AUTHORS'):
+  f=project/fn
+  if f.is_file():copy(f,lic/fn)
+ notices=set()
+ patterns=['*.cpp','*.c','*.h','*.hpp','*.cpp.in','*.h.in','*.qml','*.js','*.sh','*.py','*.svg','CMakeLists.txt','*.cmake','*.qrc','*.xml','*.desktop','*.kcfg','*.ui']
+ g=sp.run(['git','-C',project,'-c','grep.threads=1','grep','--no-textconv','-I','-i','-h','-E','(SPDX-FileCopyrightText:|Copyright +\\(c\\)|Copyright +[0-9]{4})','--',*patterns],capture_output=True,text=True,errors='replace')
+ if g.returncode not in [0,1]:raise RuntimeError(g.stderr[:200])
+ for line in g.stdout.splitlines():
+  if len(line)>650:continue
+  txt=line.strip().lstrip('*/# \t')
+  if 'copyright' in txt.lower() and '/home/' not in txt:notices.add(txt)
+ record(lic/'NOTICE',mod+' | Upstream KDE source notices\nCollected from source headers. See LICENSES for license texts.\n\n'+'\n'.join(sorted(notices))+'\n')
+ print(mod,'notices',len(notices),'tracked modifications',bool(state))
+record(l/'source-revisions.tsv',''.join('\t'.join(r)+'\n' for r in sources))
+print('Non-ELF files and licenses staged')
+

@@ -1,0 +1,28 @@
+from common import *
+work=P(read(l/'makepkg-workdir'));assert work.parent==P('/var/tmp') and work.is_dir() and work.owner()=='corbett'
+plan=db(v/'plan.json');pathmap={a[0]:a[1:] for a in rows(l/'package-locations.tsv')};assert set(pathmap)==set(plan)
+pack=re.search(r'^PACKAGER="([^"]+)"',(h/'.makepkg.conf').read_text(),re.M)[1]
+assert 'CHL Development' in pack and 'Unknown Packager' not in pack
+run=P(__file__).stem;logs=l/run;logs.mkdir()
+env=dict(os.environ,LC_ALL='C',XDG_CONFIG_HOME=str(work/'empty'),GNUPGHOME=str(work/'empty'),MAKEFLAGS='-j2',ZSTD_NBTHREADS='2',PKGDEST=str(out))
+for flag in ['GPGKEY','GPG_AGENT_INFO','SSH_AUTH_SOCK','MAKEPKG_CONF','PACKAGER','CARCH','PKGEXT','LD_LIBRARY_PATH','BASH_ENV','MAKEPKG_CONF_D','PKG_CONFIG_PATH','CCACHE_DIR']:env.pop(flag,None)
+order='ttf-jetbrains-mono libxfce4util xfconf libxfce4ui libxfce4windowing gtk-layer-shell xfce4-session xfce4-panel xfce4-whiskermenu-plugin xfce4-settings xfdesktop xfwm4 kpty konsole fish'.split()
+for m in order:
+ archive,pk,stage0,d=map(P,pathmap[m]);x=plan[m]
+ assert d==work/m and d.resolve()==d and (d/'payload').resolve()==stage0
+ assert not archive.exists() and not (d/'src').exists() and not (d/'pkg').exists()
+ assert filecmp.cmp(d/'PKGBUILD',pk,shallow=False)
+ for bit in ('BUILDDIR','SRCDEST','LOGDEST','SRCPKGDEST'):env[bit]=str(d)
+ log=logs/(m+'.log')
+ print(datetime.datetime.now(datetime.timezone.utc).isoformat(),m,'makepkg --nosign --nocolor')
+ with log.open('x') as fp:
+  rc=sp.run(['makepkg','--nosign','--nocolor'],cwd=d,env=env,stdin=sp.DEVNULL,stdout=fp,stderr=sp.STDOUT).returncode
+ print(m,'exit',rc)
+ if rc or not archive.is_file():print(read(log)[-1150:]);sys.exit(1)
+ assert not P(str(archive)+'.sig').exists() and 'Verified ' in read(log)
+ info=meta(cmd('bsdtar','-xOf',archive,'.PKGINFO'))
+ assert info['packager']==[pack] and info['pkgname']==[m] and set(info.get('depend',[]))==set(x['depends']),m
+ assert not priv(cmd('bsdtar','-xOf',archive,'.BUILDINFO').encode()),m
+ print('checked',archive.name,archive.stat().st_size)
+ new(pk.parent/'.SRCINFO',cmd('makepkg','--nosign','--printsrcinfo',cwd=d,env=env))
+print('created',len(order))

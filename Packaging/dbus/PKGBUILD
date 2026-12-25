@@ -1,0 +1,96 @@
+pkgbase=dbus
+
+pkgname=('dbus'
+         'dbus-daemon-units'
+         'dbus-docs')
+
+pkgver=1.16.99.alpha
+pkgrel=1.1
+pkgdesc='CHL D-Bus Alpha with SELinux and audit support'
+arch=('x86_64')
+url='https://www.freedesktop.org/wiki/Software/dbus/'
+license=('AFL-2.1 OR GPL-2.0-or-later')
+
+options=('!strip' '!debug' 'emptydirs')
+
+depends=('audit'
+         'expat'
+         'glibc'
+         'libcap-ng'
+         'systemd-libs'
+         'libselinux')
+
+source=('dbus-payload.tar'
+        'dbus-reload.hook'
+        'COPYING'
+        'AFL-2.1.txt')
+
+noextract=('dbus-payload.tar')
+
+package_dbus() {
+    depends+=('libaudit.so'
+              'libcap-ng.so'
+              'libexpat.so'
+              'libsystemd.so')
+
+    provides=('libdbus' 'libdbus-1.so')
+    conflicts=('libdbus')
+    replaces=('libdbus')
+
+    cd "$srcdir" || return 1
+
+    bsdtar -xf dbus-payload.tar -C "$pkgdir" || return 1
+
+    mkdir -p split-units/usr/lib/systemd/{system,user} || return 1
+
+    mv "$pkgdir/usr/lib/systemd/system/dbus.service" \
+        split-units/usr/lib/systemd/system/ || return 1
+
+    mv "$pkgdir/usr/lib/systemd/user/dbus.service" \
+        split-units/usr/lib/systemd/user/ || return 1
+
+    mkdir -p split-docs/usr/share || return 1
+
+    mv "$pkgdir/usr/share/doc" \
+        split-docs/usr/share/ || return 1
+
+    install -D -m0644 dbus-reload.hook \
+        "$pkgdir/usr/share/libalpm/hooks/dbus-reload.hook"
+
+    install -D -m0644 COPYING \
+        "$pkgdir/usr/share/licenses/dbus/COPYING"
+
+    install -D -m0644 AFL-2.1.txt \
+        "$pkgdir/usr/share/licenses/dbus/AFL-2.1.txt"
+}
+
+package_dbus-daemon-units() {
+    pkgdesc='CHL D-Bus daemon service units'
+    depends=("dbus=${pkgver}-${pkgrel}")
+    provides=('dbus-units')
+    conflicts=('dbus-broker-units')
+
+    mv "$srcdir/split-units/usr" "$pkgdir/" || return 1
+
+    mkdir -p "$pkgdir/usr/share/licenses"
+
+    ln -s dbus \
+        "$pkgdir/usr/share/licenses/dbus-daemon-units"
+}
+
+package_dbus-docs() {
+    pkgdesc='CHL D-Bus Alpha documentation'
+    depends=()
+
+    mv "$srcdir/split-docs/usr" "$pkgdir/" || return 1
+
+    install -D -m0644 "$srcdir/COPYING" \
+        "$pkgdir/usr/share/licenses/dbus-docs/COPYING"
+
+    install -D -m0644 "$srcdir/AFL-2.1.txt" \
+        "$pkgdir/usr/share/licenses/dbus-docs/AFL-2.1.txt"
+}
+sha256sums=('4b6948a44edd9f5acc7eb7a54d92c312b8c4064cb7018a0c3b7c46e0902a428f'
+            '5fded2d91ab36ed5b337443b715e64e2815b9e1ccee354e78481477a71f787a9'
+            '150e5d08e1cb5e62b65967d7931acad2c42d98ec1bbb584bebb01921cbc853c2'
+            '93bb4f7417aa775bab9026cc3d0af28aeb64451fc5a8ec651876785edd8eaf9b')

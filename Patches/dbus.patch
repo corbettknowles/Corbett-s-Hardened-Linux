@@ -1,0 +1,30 @@
+diff --git a/bus/meson.build b/bus/meson.build
+index 058e3b25..88e258c9 100644
+--- a/bus/meson.build
++++ b/bus/meson.build
+@@ -84,7 +84,6 @@ if use_systemd
+     endif
+ endif
+ 
+-subdir('legacy-config')
+ 
+ 
+ libdbus_daemon_internal_sources = [
+@@ -191,7 +190,6 @@ install_emptydirs += [
+ 
+ if platform_unix
+     install_emptydirs += [
+-        runstatedir / 'dbus',
+         get_option('datadir') / 'dbus-1' / 'system.d',
+         get_option('datadir') / 'dbus-1' / 'system-services',
+     ]
+diff --git a/bus/sysusers.d/dbus.conf.in b/bus/sysusers.d/dbus.conf.in
+index 92c815d5..01d4e74b 100644
+--- a/bus/sysusers.d/dbus.conf.in
++++ b/bus/sysusers.d/dbus.conf.in
+@@ -2,4 +2,4 @@
+ # at boot on systemd-based systems that ship with an unpopulated
+ # /etc. See sysusers.d(5) for details.
+ 
+-u@DBUS_USER_LOCK@ @DBUS_USER@ - "System Message Bus"
++u@DBUS_USER_LOCK@ @DBUS_USER@ 81 "System Message Bus"

@@ -1,0 +1,121 @@
+from pathlib import Path as P
+import os,stat,sys,re,shlex,subprocess as sp,collections
+l=P(sys.argv[1]);x=P(sys.argv[2]);p=P.cwd()
+mods=sorted([r.split('\t')[0] for r in (l/'source-revisions.tsv').read_text().splitlines()])
+stage=p/'staging'
+def rt(m):return stage/m if m=='dolphin' else stage/'frameworks'/m
+def save(path,data):
+ with path.open('x') as f:f.write(data)
+def arr(values):return '('+' '.join(shlex.quote(z) for z in sorted(set(values)))+')'
+pkgs=[m for m in mods if m!='dolphin']
+assert len(pkgs)==28 and len(mods)==29
+providers={P(row.split('\t')[0]).name:row.split('\t')[1] for row in (l/'external-providers.tsv').read_text().splitlines()}
+ext={'breeze-icons','karchive','kdoctools','kglobalaccel','kpackage','kwallet','syndication'}
+use=collections.defaultdict(set);son=collections.defaultdict(set); sources=collections.defaultdict(list)
+allpaths={}; failures=[];checks=[];loader=[]
+for mod in mods:
+ base=rt(mod)
+ for file in sorted(base.rglob('*')):
+  if file.is_dir() and not file.is_symlink():continue
+  rel=file.relative_to(base).as_posix()
+  if rel in allpaths:failures.append(('duplicate',rel))
+  allpaths[rel]=mod
+  if file.is_symlink():
+   t=os.readlink(file)
+   target=(base/t[1:]) if t.startswith('/') else file.parent/t
+   if not target.resolve().is_relative_to(base) or not target.is_file():failures.append(('link',rel,t))
+   continue
+  assert file.is_file() and file.resolve()==file
+  d=file.read_bytes()
+  if any(bad.encode(enc) in d for bad in ['@WORKSPACE@','@WINDOWS_PROFILE@'] for enc in ['utf-8','utf-16-le']): failures.append(('path inside',rel))
+  if re.search('flatpak|shiboken|pyside|site-packages|__pycache__|[.]pyc$',rel,re.I):failures.append(('prohibited',rel))
+  if d[:4]!=b'\x7fELF':continue
+  elf=sp.check_output(['readelf','-dW',file],text=True)
+  if d[4:6]!=b'\x02\x01' or d[18:20]!=b'\x3e\x00' or re.search(r'\((?:RUNPATH|RPATH)\)',elf):failures.append(('ELF',rel))
+  names=re.findall(r'NEEDED.*?\[(.*?)\]',elf)
+  if any(re.search('pyside|shiboken|libpython|flatpak',sn,re.I) for sn in names):failures.append(('prohibited dependency',rel))
+  for sn in re.findall(r'SONAME.*?\[(.*?)\]',elf):
+   son[mod].add(sn)
+   if not (file.parent/sn).exists():failures.append(('SONAME link',rel,sn))
+  for dep in names:
+   owner=providers.get(dep,'-')
+   if owner=='-':failures.append(('unmapped',rel,dep));continue
+   if owner in mods:
+    provider=rt(owner)/'usr/lib'/dep
+    if not provider.is_file():failures.append(('missing sibling',owner,dep))
+   elif owner in ext:provider=P.home()/'kde/usr/lib'/dep
+   else:provider=P('/usr/lib')/dep
+   if not provider.is_file():failures.append(('external missing',owner,dep))
+   if mod!=owner:use[mod].add(owner)
+   checks.append((mod,rel,dep,owner,str(provider)))
+  loader.append((mod,rel,' '.join(names)))
+print('Files',len(allpaths),'ELFs',len(loader),'imports',len(checks),'paths/link/ELF failures',len(failures),failures[:12])
+assert len(loader)==134 and not failures
+decl={};archmeta={}
+def rule(dep):
+ if dep in pkgs:return dep+'>=6.29.0'
+ if dep in ext or dep=='kirigami':return dep+'>=6.29.0'
+ if dep.startswith('qt6-'):return dep+'>=6.12'
+ return dep
+for m in mods:
+ ref=collections.defaultdict(list)
+ if m!='dolphin':
+  for line in (l/(m+'.arch-reference.txt')).read_text().splitlines():
+   a,b=line.split(' = ',1);ref[a].append(b)
+  assert ref['pkgname']==[m]
+  use[m].update(ref['depend'])
+ else:
+  ref['pkgdesc']=['KDE file manager for CHL XFCE']
+  ref['license']=['GPL-2.0-or-later','LGPL-2.0-or-later']
+  use[m].update(['kio-extras','python'])
+ if m=='ki18n':ref['optdepend']=['python: translation build helper']
+ if m=='dolphin':
+  assert use[m].issuperset(pkgs)
+ dep={rule(z) for z in use[m]}
+ if m=='kfilemetadata':dep.update(['libavcodec.so=63-64','libavformat.so=63-64','libavutil.so=61-64','libpoppler.so=166-64','libpoppler-qt6.so=3-64'])
+ decl[m]=dep;archmeta[m]=ref
+ assert not any(re.match('^(flatpak|plasma-|gdm$|shiboken|pyside)',z,re.I) for z in dep)
+print('Dolphin depends',arr(decl['dolphin']))
+save(l/'dependency-map.tsv',''.join('\t'.join(r)+'\n' for r in checks))
+save(l/'staged-elf.tsv',''.join('\t'.join(r)+'\n' for r in loader))
+save(l/'declared.tsv',''.join(m+'\t'+' '.join(sorted(decl[m]))+'\n' for m in mods))
+save(l/'ownership-plan.tsv',''.join(m+'\t'+rel+'\n' for rel,m in sorted(allpaths.items())))
+def header():
+ return """# CHL experimental binaries. Prepare the verified staging tree before packaging.
+# The maintainer signs separately. No source download or compile step.
+pkgrel=1.1
+arch=('x86_64')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+"""
+def fields(m):
+ ref=archmeta[m]
+ a=['pkgdesc='+shlex.quote(ref['pkgdesc'][0]),'license='+arr(ref['license']),'depends='+arr(decl[m])]
+ if ref['optdepend']:a.append('optdepends='+arr(ref['optdepend']))
+ return '\n'.join(a)
+dq="""pkgname=dolphin
+pkgver=27.03.70
+url='https://apps.kde.org/dolphin/'
+"""+header()+fields('dolphin')+"""
+
+package() {
+    local tree="$startdir/staging/dolphin/usr"
+    [[ -x "$tree/bin/dolphin" && -e "$tree/lib/libdolphinprivate.so.6" ]] || return 1
+    cp -a --no-preserve=ownership -- "$tree" "$pkgdir/"
+}
+"""
+kf="pkgbase=chl-dolphin-frameworks\npkgname="+arr(pkgs)+"\npkgver=6.29.0\nurl='https://develop.kde.org/products/frameworks/'\n"+header()+"""
+_copy_framework() {
+    local tree="$startdir/../staging/frameworks/$1/usr"
+    [[ -d "$tree/lib" && -s "$tree/share/licenses/$1/NOTICE" ]] || return 1
+    cp -a --no-preserve=ownership -- "$tree" "$pkgdir/"
+}
+"""
+for m in pkgs:
+ kf+='\npackage_'+m+'() {\n    '+fields(m).replace('\n','\n    ')+'\n    _copy_framework '+m+'\n}\n'
+assert not (p/'PKGBUILD').exists() and not (p/'frameworks').exists()
+(p/'frameworks').mkdir()
+save(p/'frameworks/PKGBUILD',kf);save(p/'PKGBUILD',dq)
+for fn in [p/'frameworks/PKGBUILD',p/'PKGBUILD']:sp.run(['bash','-n',fn],check=True)
+print('Recipes written and syntax passed')
+

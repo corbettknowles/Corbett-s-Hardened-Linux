@@ -1,0 +1,51 @@
+pkgname=pacman
+pkgver=7.1.0
+pkgrel=1.1
+pkgdesc="CHL customized Pacman package manager"
+arch=('x86_64')
+url='https://www.archlinux.org/pacman/'
+license=('GPL-2.0-or-later')
+
+depends=(
+    'bash'
+    'coreutils'
+    'curl'
+    'libcurl.so=4-64'
+    'gawk'
+    'gettext'
+    'glibc'
+    'gnupg'
+    'gpgme'
+    'libgpgme.so=45-64'
+    'grep'
+    'libarchive'
+    'libarchive.so=13-64'
+    'openssl'
+    'libcrypto.so=4-64'
+    'libseccomp'
+    'pacman-mirrorlist'
+    'systemd'
+    'libmakepkg-dropins'
+)
+
+optdepends=(
+    'base-devel: required to use makepkg'
+    'perl-locale-gettext: translation support in makepkg-template'
+)
+
+provides=('libalpm.so=16-64')
+
+backup=(
+    'etc/pacman.conf'
+    'etc/makepkg.conf'
+    'etc/makepkg.conf.d/fortran.conf'
+    'etc/makepkg.conf.d/rust.conf'
+    'etc/pacman.d/mirrorlist-arch'
+    'etc/pacman.d/mirrorlist-black-arch'
+)
+
+options=('!strip' '!debug')
+
+package() {
+    cp -a "$startdir/staging/." "$pkgdir/"
+}

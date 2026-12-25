@@ -1,0 +1,60 @@
+from pathlib import Path as P
+import os,sys,subprocess as sp,re,struct,collections,shutil,csv,stat,json,datetime,tarfile,hashlib,shlex,filecmp,glob
+h=P('@WORKSPACE@');p=h/'chl-packages';w=P(__file__).resolve().parents[1];l=w/'logs';r=w/'records';stage=w/'staging';v=w/'verification';out=w/'unsigned';prior=w/'prior'
+assert w.parent==p and P.cwd()==p and os.getuid()!=0
+def cmd(*args,**kw):
+ return sp.check_output(args,text=True,errors='replace',**kw)
+def new(f,t):
+ f.parent.mkdir(exist_ok=True,parents=True)
+ with f.open('x') as fp:fp.write(t)
+def table(file,rows):
+ new(file,''.join('\t'.join(map(str,row))+'\n' for row in rows))
+def read(file):return file.read_text().strip()
+def rows(path):return [z.split('\t') for z in path.read_text().splitlines()]
+def dump(path,data):new(path,json.dumps(data,indent=1,sort_keys=True)+'\n')
+def db(path):return json.loads(path.read_text())
+def files(root):return sorted(a for a in root.rglob('*') if a.is_symlink() or a.is_file())
+def save(src,dst):
+ assert src.is_file() and src.resolve()==src and not dst.exists() and not dst.is_symlink(),src
+ dst.parent.mkdir(exist_ok=True,parents=True);shutil.copy2(src,dst)
+ assert filecmp.cmp(src,dst,shallow=False) and src.stat().st_mtime_ns==dst.stat().st_mtime_ns and src.stat().st_mode==dst.stat().st_mode
+def meta(y):
+ m=collections.defaultdict(list)
+ for t in y.splitlines():
+  if ' = ' in t:
+   a,z=t.split(' = ',1);m[a].append(z)
+ return dict(m)
+def program(f):
+ with f.open('rb') as t:return t.read(4)==b'\x7fELF'
+def elf(f):
+ t=cmd('readelf','-hW','-lW','-dW','-VW',f)
+ def vals(s):return re.findall(r'\('+s+r'\).*?\[(.*?)\]',t)
+ def hdr(s):return re.search(r'\s+'+s+r':\s*([^\n]+)',t)[1]
+ vs=collections.defaultdict(list); defs=re.findall(r'Name: (\S+)',t.split('Version needs section')[0])
+ if 'Version needs section' in t:
+  for z in t.split('Version needs section')[-1].splitlines():
+   mm=re.search('File: (\\S+)',z)
+   if mm:lib=mm[1]
+   mm=re.search(r'Name: (\S+)\s+Flags: (.*?)\s+Version:',z)
+   if mm and 'WEAK' not in mm[2]:vs[lib].append(mm[1])
+ return dict(arch=hdr('Machine'),bits=hdr('Class'),typ=hdr('Type'),soname=vals('SONAME'),need=vals('NEEDED'),rpath=vals('RPATH'),runpath=vals('RUNPATH'),interp=re.findall('Requesting program interpreter: (.*?)\\]',t),ver=vs,definitions=defs)
+def priv(d):
+ return any(s.encode(enc) in d for enc in ('utf-8','utf-16-le') for s in ('@WORKSPACE@','@WINDOWS_USERS@/','/mnt/b/','/tmp/CHL-','/var/tmp/archpkg.','\\\\wsl.localhost'))
+def leak(f):
+ d=f.read_bytes()
+ if not priv(d):return []
+ if not d.startswith(b'\x7fELF'):return [('text' if b'\0' not in d else 'data',str(re.findall(rb'[ -~]{0,20}@WORKSPACE@[ -~]{0,120}',d)[:2]))]
+ off=struct.unpack_from('<Q',d,40)[0];size,num,idx=struct.unpack_from('<HHH',d,58);secs=[struct.unpack_from('<IIQQQQIIQQ',d,off+i*size) for i in range(num)];names=d[secs[idx][4]:secs[idx][4]+secs[idx][5]];bad=[]
+ for row in secs:
+  if row[1]==8:continue
+  sn=names[row[0]:].split(b'\x00')[0].decode();dat=d[row[4]:row[4]+row[5]]
+  if not priv(dat):continue
+  a=dat.find(b'@WORKSPACE@')
+  bad.append((sn,dat[a:a+115].split(b'\0')[0].decode(errors='replace') if a>=0 else 'wide or other prefix'))
+ return bad or [('unmapped','')]
+def sources(m):
+ src=dict(fish=h/'fish-shell',kpty=h/'kde/src/kpty',**{'ttf-jetbrains-mono':h/'JetBrainsMono','gtk-layer-shell':h/'xfce-source-build/gtk-layer-shell'}).get(m,h/m)
+ build=(h/'kde/build/kpty' if m=='kpty' else src/('build' if m=='gtk-layer-shell' else 'build-chl'))
+ return src,build
+mods="fish gtk-layer-shell konsole kpty libxfce4ui libxfce4util libxfce4windowing ttf-jetbrains-mono xfce4-panel xfce4-session xfce4-settings xfce4-whiskermenu-plugin xfconf xfdesktop xfwm4".split()
+

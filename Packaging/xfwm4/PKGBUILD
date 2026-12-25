@@ -1,0 +1,25 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/xfwm4 at d7812add5bba177d359345bc08cd1cb7c80bcbd8
+# Original build tools (see records for feature choices): git meson ninja xfce4-dev-tools
+pkgname=xfwm4
+pkgver=4.21.0.dev.r4.gd7812add5b
+pkgrel=1.1
+pkgdesc='Xfce'"'"'s window manager (CHL development snapshot)'
+arch=(x86_64)
+url=https://docs.xfce.org/xfce/xfwm4/start
+license=(GPL-2.0-or-later)
+makedepends=(coreutils python libarchive zstd)
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(93d3434de5982b9bdffb4aedfec623b0e8b372438b55a95704c638fe96c104f9 e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=(cairo 'gdk-pixbuf2>=2.42.10' 'glib2>=2.80' glibc 'gtk3>=3.24.41' hicolor-icon-theme libepoxy 'libx11>=1.8.7' libxcomposite libxdamage libxext 'libxfce4ui>=4.21.11.dev.r26.g5b1ccb4a14' 'libxfce4util>=4.21.2.dev.r3.g820114d816' 'libxfce4windowing>=4.21.0.dev.r9.ge405357240' libxfixes libxi libxinerama libxpresent libxrandr libxrender libxres pango startup-notification 'xfconf>=4.21.3.dev.r9.g363eabbcac')
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}
