@@ -1,0 +1,79 @@
+from common import *
+from functools import cache
+D=db(l/'sources.json');refs=db(l/'repo-data.json');fs=db(l/'staged-files.json');owned=db(l/'file-owners.json');A=db(prior/'pkginfo.json');pr=db(prior/'paths.json');ef=db(v/'ELF.json')
+@cache
+def cmp(a,b):return int(cmd('vercmp',a,b))
+def vt(q):
+ if not q['version'].endswith('-dev'):return q['version']
+ tag,n,gid=q['tag'].rsplit('-',2);assert n.isdigit() and gid.startswith('g') and q['head'].startswith(gid[1:])
+ return q['version'][:-4]+'.dev.r'+n+'.g'+q['head'][:10]
+versions={m:vt(q) for m,q in D.items()}
+lic={'ttf-jetbrains-mono':['OFL-1.1'],'fish':refs['fish']['LICENSE'],'kpty':['LGPL-2.0-or-later'],'konsole':['GPL-2.0-or-later','LGPL-2.0-only','MIT'],'gtk-layer-shell':['LGPL-3.0-or-later','MIT'],'libxfce4windowing':['LGPL-2.1-or-later'],'xfce4-panel':['GPL-2.0-or-later','LGPL-2.1-or-later'],'xfce4-settings':['GPL-2.0-or-later','LGPL-2.0-or-later','MIT']}
+for m in ['libxfce4util','libxfce4ui','xfconf']:lic[m]=['LGPL-2.0-or-later','GPL-2.0-or-later']
+kf={m for m,q in A.items() if q['pkgver'][0].startswith('6.29.0-')}|{'kglobalaccel','knotifyconfig','kpty'}
+supp={'fish':'','gtk-layer-shell':'','konsole':'sh','kpty':'libutempter','libxfce4ui':'hicolor-icon-theme','libxfce4util':'','libxfce4windowing':'','ttf-jetbrains-mono':'','xfce4-panel':'sh desktop-file-utils hicolor-icon-theme dbus','xfce4-session':'sh dbus xorg-iceauth xorg-xinit xorg-xrdb polkit-gnome hicolor-icon-theme','xfce4-settings':'sh dbus elementary-icon-theme gnome-themes-extra','xfce4-whiskermenu-plugin':'','xfconf':'dbus','xfdesktop':'hicolor-icon-theme dbus','xfwm4':'hicolor-icon-theme'}
+extra={'xfdesktop':['dolphin: configured fallback file manager for file operations'],'xfce4-settings':['libcanberra: GTK event sounds'],'xfce4-session':['openssh: SSH agent session support'],'fish':['man-db: manual page lookup']}
+ent=[];dep={};perfile=[];unowned=[];owners=[];allblocks=[]
+for key,m in fs.items():
+ a=owned.get(key,{});x=pr.get(key,[]);row=(m,key,a.get('installed',''),a.get('index',''),','.join(x))
+ owners.append(row)
+ if x or set(a.values())-{m}:allblocks.append(row)
+ if P('/'+key).exists() and not a.get('installed'):unowned.append(row)
+for m in mods:
+ q=refs[m];deps=set(supp[m].split())
+ for rel,(who,a,*_) in ef.items():
+  if who!=m:continue
+  for so in a['need']:
+   file='usr/lib/'+so;name=fs.get(file) or (pr.get(file) or [''])[0] or owned[file].get('index') or owned[file]['installed']
+   if name!=m:deps.add(name)
+   perfile.append((m,rel,so,name))
+ assert not any('flatpak' in text for text in deps)
+ def pin(pkg):
+  if pkg in kf:return pkg+'>=6.29.0'
+  if pkg.startswith('qt6-'):return pkg+'>=6.12'
+  if pkg in versions:return pkg+'>='+versions[pkg]
+  return pkg+{'glib2':'>=2.80','gtk3':'>=3.24.41','libwnck3':'>=43','libx11':'>=1.8.7','libxkbcommon':'>=1.6','wayland':'>=1.22','libdisplay-info':'>=0.1.1','gdk-pixbuf2':'>=2.42.10'}.get(pkg,'')
+ build=set(q.get('MAKEDEPENDS',[]))
+ if m.startswith(('xf','libxfce')):build.update(['meson','ninja'])
+ if m in ['konsole','kpty','fish']:build.update(['cmake','ninja'])
+ if m=='gtk-layer-shell':build-=set(['valabind'])
+ if m=='konsole':build.add('qt6-tools')
+ dep[m]=dict(pkgname=m,pkgver=versions[m],pkgrel='1.1',pkgdesc=q['DESC'][0]+(' (CHL development snapshot)' if '-dev' in D[m]['version'] else ' (CHL)'),arch=['any' if m=='ttf-jetbrains-mono' else 'x86_64'],url=q['URL'][0],license=lic.get(m,['GPL-2.0-or-later']),depends=sorted(map(pin,deps)),optdepends=q.get('OPTDEPENDS',[])+extra.get(m,[]),backup=sorted(s for s,z in fs.items() if z==m and s.startswith('etc/')),makedepends=['coreutils','python','libarchive','zstd'],upstream_build=sorted(build),commit=D[m]['head'])
+ ent.append((m,' '.join(dep[m]['depends']),' '.join(sorted(build)),' '.join(sorted(set(q.get('DEPENDS',[]))-deps))))
+dump(v/'plan.json',dep);table(v/'declarations.tsv',ent);table(v/'owners.tsv',owners);table(v/'cross-owner.tsv',allblocks);table(v/'unowned-on-host.tsv',unowned);table(v/'direct-providers.tsv',perfile)
+print('new',len(dep),'direct NEEDED',len(perfile),'cross-owner',len(allblocks),'unowned',len(unowned),unowned[:3])
+providers=collections.defaultdict(list)
+def add(name,version,source,provides):
+ providers[name].append((name,version,source))
+ for item in provides:
+  alt,_,ver=item.partition('=');providers[alt].append((name,ver,source))
+for m in mods:add(m,versions[m]+'-1.1','current',[])
+for m,a in A.items():add(m,a['pkgver'][0],'reused',a.get('provides',[]))
+for m,a in refs.items():
+ if m not in A and m not in mods:add(m,a['VERSION'][0],'Arch sync',a.get('PROVIDES',[]))
+def resolve(arg):
+ a=re.split('(>=|<=|=|<|>)',arg,maxsplit=1)
+ for name,ver,src in providers[a[0]]:
+  if len(a)==1 or (ver and {'>=':1,'<=':-1,'>':1,'<':-1,'=':0}[a[1]]==cmp(ver,a[2])) or (len(a)>1 and '=' in a[1] and ver and cmp(ver,a[2])==0):return (name,ver,src)
+ return ('','','unresolved')
+seen=set();queue=mods+list(A);tree=[];extras=[];missing=[]
+for m in queue:
+ if m in seen:continue
+ seen.add(m)
+ if m in dep:args=dep[m]['depends']
+ elif m in A:args=A[m].get('depend',[])
+ else:args=refs[m].get('DEPENDS',[])
+ for arg in args:
+  name,version,src=resolve(arg)
+  row=(m,arg,name,version,src);tree.append(row)
+  if name:queue.append(name)
+  else:missing.append(row)
+ if m in dep:
+  for t in dep[m]['optdepends']:extras.append((m,t,*resolve(t.split(':')[0])))
+table(v/'dependency-closure.tsv',tree);table(v/'unavailable.tsv',missing);table(v/'optional.tsv',extras)
+print('graph',len(seen),len(tree),'flatpak',[(m,z) for m,z,*_ in tree if 'flatpak' in z.lower()][:10],'missing',len(missing),missing[:20])
+print('optional unresolved',[a[:2] for a in extras if not a[2]])
+print('new issues',[(m,arg) for m,arg,*_ in missing if m in mods])
+print('selected provider for sh',resolve('sh'),'sync versions',[(m,resolve(m)) for m in ('libselinux','libutempter','libgcc','libdbusmenu-gtk3')])
+print('new title',dep['libxfce4ui']['pkgdesc'])
+print('ver graph old examples',[(k,vs) for k,vs in versions.items() if k.startswith('lib')])

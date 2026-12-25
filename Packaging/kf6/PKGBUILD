@@ -1,0 +1,218 @@
+pkgbase=chl-dolphin-frameworks
+pkgname=(attica kbookmarks kcmutils kcodecs kcolorscheme kcompletion kconfig kconfigwidgets kcoreaddons kcrash kdbusaddons kfilemetadata kguiaddons ki18n kiconthemes kio kitemviews kjobwidgets knewstuff knotifications kparts kservice ktextwidgets kwidgetsaddons kwindowsystem kxmlgui solid sonnet)
+pkgver=6.29.0
+url='https://develop.kde.org/products/frameworks/'
+# CHL experimental binaries. Prepare the verified staging tree before packaging.
+# The maintainer signs separately. No source download or compile step.
+pkgrel=1.1
+arch=('x86_64')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+
+_copy_framework() {
+    local tree="$startdir/../staging/frameworks/$1/usr"
+    [[ -d "$tree/lib" && -s "$tree/share/licenses/$1/NOTICE" ]] || return 1
+    cp -a --no-preserve=ownership -- "$tree" "$pkgdir/"
+}
+
+package_attica() {
+    pkgdesc='Qt library that implements the Open Collaboration Services API'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libstdc++ 'qt6-base>=6.12')
+    _copy_framework attica
+}
+
+package_kbookmarks() {
+    pkgdesc='Support for bookmarks and the XBEL format'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kbookmarks
+}
+
+package_kcmutils() {
+    pkgdesc='Utilities for interacting with KCModules'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcolorscheme>=6.29.0' 'kconfig>=6.29.0' 'kconfigwidgets>=6.29.0' 'kcoreaddons>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kio>=6.29.0' 'kirigami>=6.29.0' 'kitemviews>=6.29.0' 'kservice>=6.29.0' 'kwidgetsaddons>=6.29.0' 'kxmlgui>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12')
+    _copy_framework kcmutils
+}
+
+package_kcodecs() {
+    pkgdesc='Provide a collection of methods to manipulate strings using various encodings'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libstdc++ 'qt6-base>=6.12')
+    _copy_framework kcodecs
+}
+
+package_kcolorscheme() {
+    pkgdesc='Classes to read and interact with KColorScheme'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kconfig>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' libgcc libglvnd libstdc++ libxkbcommon 'qt6-base>=6.12')
+    _copy_framework kcolorscheme
+}
+
+package_kcompletion() {
+    pkgdesc='Text completion helpers and widgets'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcodecs>=6.29.0' 'kconfig>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kcompletion
+}
+
+package_kconfig() {
+    pkgdesc='Configuration system'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12')
+    _copy_framework kconfig
+}
+
+package_kconfigwidgets() {
+    pkgdesc='Widgets for KConfig'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcodecs>=6.29.0' 'kcolorscheme>=6.29.0' 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ libxkbcommon 'qt6-base>=6.12')
+    _copy_framework kconfigwidgets
+}
+
+package_kcoreaddons() {
+    pkgdesc='Addons to QtCore'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12' systemd-libs util-linux-libs)
+    _copy_framework kcoreaddons
+}
+
+package_kcrash() {
+    pkgdesc='Support for application crash analysis and bug report from apps'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcoreaddons>=6.29.0' libgcc libglvnd libstdc++ libx11 'qt6-base>=6.12')
+    optdepends=('drkonqi: KDE crash handler application')
+    _copy_framework kcrash
+}
+
+package_kdbusaddons() {
+    pkgdesc='Addons to QtDBus'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libstdc++ libxkbcommon 'qt6-base>=6.12')
+    _copy_framework kdbusaddons
+}
+
+package_kfilemetadata() {
+    pkgdesc='A library for extracting file metadata'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(ebook-tools exiv2 ffmpeg glibc 'karchive>=6.29.0' 'kcodecs>=6.29.0' 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'ki18n>=6.29.0' libavcodec.so=63-64 libavformat.so=63-64 libavutil.so=61-64 libgcc libglvnd libpoppler-qt6.so=3-64 libpoppler.so=166-64 libstdc++ libxml2 libzip poppler poppler-qt6 'qt6-base>=6.12' taglib)
+    optdepends=('catdoc: Extract text from Office 98 files' 'kdegraphics-mobipocket: MOBI extractor' 'libappimage: AppImage extractor')
+    _copy_framework kfilemetadata
+}
+
+package_kguiaddons() {
+    pkgdesc='Addons to QtGui'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libstdc++ libx11 libxcb libxkbcommon 'qt6-base>=6.12' 'qt6-declarative>=6.12' wayland)
+    _copy_framework kguiaddons
+}
+
+package_ki18n() {
+    pkgdesc='Advanced internationalization framework'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc iso-codes libgcc libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12')
+    optdepends=('python: translation build helper')
+    _copy_framework ki18n
+}
+
+package_kiconthemes() {
+    pkgdesc='Support for icon themes'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=('breeze-icons>=6.29.0' glibc 'karchive>=6.29.0' 'kcolorscheme>=6.29.0' 'kconfig>=6.29.0' 'ki18n>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ libxkbcommon 'qt6-base>=6.12' 'qt6-declarative>=6.12' 'qt6-svg>=6.12')
+    _copy_framework kiconthemes
+}
+
+package_kio() {
+    pkgdesc='Resource and network access abstraction'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(acl attr glibc 'karchive>=6.29.0' 'kbookmarks>=6.29.0' 'kcolorscheme>=6.29.0' 'kcompletion>=6.29.0' 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'kcrash>=6.29.0' 'kdbusaddons>=6.29.0' 'kdoctools>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kiconthemes>=6.29.0' 'kitemviews>=6.29.0' 'kjobwidgets>=6.29.0' 'kservice>=6.29.0' 'kwallet>=6.29.0' 'kwidgetsaddons>=6.29.0' 'kwindowsystem>=6.29.0' libgcc libglvnd libstdc++ libx11 libxkbcommon libxml2 libxslt 'qt6-base>=6.12' 'solid>=6.29.0' util-linux-libs)
+    optdepends=('audiocd-kio: for accessing audio CDs' 'kded: proxy management and cookie storage' 'kio-extras: extra protocols support (sftp, fish and more)' 'kio-fuse: to mount remote filesystems via FUSE' 'switcheroo-control: hybrid GPU support')
+    _copy_framework kio
+}
+
+package_kitemviews() {
+    pkgdesc='Widget addons for Qt Model/View'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kitemviews
+}
+
+package_kjobwidgets() {
+    pkgdesc='Widgets for tracking KJob instances'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcoreaddons>=6.29.0' 'knotifications>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ libxkbcommon 'qt6-base>=6.12')
+    _copy_framework kjobwidgets
+}
+
+package_knewstuff() {
+    pkgdesc='Support for downloading application assets from the network'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=('attica>=6.29.0' glibc 'karchive>=6.29.0' 'kcmutils>=6.29.0' 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'ki18n>=6.29.0' 'kirigami>=6.29.0' 'kpackage>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12' 'syndication>=6.29.0')
+    _copy_framework knewstuff
+}
+
+package_knotifications() {
+    pkgdesc='Abstraction for system notifications'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kconfig>=6.29.0' libcanberra libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12')
+    _copy_framework knotifications
+}
+
+package_kparts() {
+    pkgdesc='Document centric plugin system'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcolorscheme>=6.29.0' 'kcompletion>=6.29.0' 'kconfig>=6.29.0' 'kconfigwidgets>=6.29.0' 'kcoreaddons>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kio>=6.29.0' 'kjobwidgets>=6.29.0' 'kservice>=6.29.0' 'kwidgetsaddons>=6.29.0' 'kxmlgui>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kparts
+}
+
+package_kservice() {
+    pkgdesc='Advanced plugin and service introspection'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kconfig>=6.29.0' 'kcoreaddons>=6.29.0' 'ki18n>=6.29.0' libgcc libstdc++ 'qt6-base>=6.12')
+    _copy_framework kservice
+}
+
+package_ktextwidgets() {
+    pkgdesc='Advanced text editing widgets'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcompletion>=6.29.0' 'kconfig>=6.29.0' 'ki18n>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-multimedia>=6.12' 'qt6-speech>=6.12' 'sonnet>=6.29.0')
+    _copy_framework ktextwidgets
+}
+
+package_kwidgetsaddons() {
+    pkgdesc='Addons to QtWidgets'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kwidgetsaddons
+}
+
+package_kwindowsystem() {
+    pkgdesc='Access to the windowing system'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libice libsm libstdc++ libx11 libxcb libxext libxfixes libxkbcommon 'qt6-base>=6.12' 'qt6-declarative>=6.12' wayland xcb-util-keysyms)
+    _copy_framework kwindowsystem
+}
+
+package_kxmlgui() {
+    pkgdesc='User configurable main windows'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc 'kcolorscheme>=6.29.0' 'kconfig>=6.29.0' 'kconfigwidgets>=6.29.0' 'kcoreaddons>=6.29.0' 'kglobalaccel>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kiconthemes>=6.29.0' 'kitemviews>=6.29.0' 'kwidgetsaddons>=6.29.0' libgcc libglvnd libstdc++ 'qt6-base>=6.12')
+    _copy_framework kxmlgui
+}
+
+package_solid() {
+    pkgdesc='Hardware integration and detection'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc libgcc libglvnd libimobiledevice libplist libstdc++ media-player-info 'qt6-base>=6.12' systemd-libs udisks2 upower util-linux-libs)
+    optdepends=('qt6-declarative: QML bindings')
+    _copy_framework solid
+}
+
+package_sonnet() {
+    pkgdesc='Spelling framework for Qt'
+    license=(LGPL-2.0-only LGPL-3.0-only)
+    depends=(glibc hunspell libgcc libglvnd libstdc++ 'qt6-base>=6.12' 'qt6-declarative>=6.12')
+    optdepends=('aspell: spell checking via aspell' 'hspell: spell checking for Hebrew' 'libvoikko: Finnish support via Voikko')
+    _copy_framework sonnet
+}

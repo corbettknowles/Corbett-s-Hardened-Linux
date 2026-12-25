@@ -1,0 +1,21 @@
+# CHL native repack of Qt for Python v6.12.1. See SOURCE-COMMIT and evidence.
+pkgname=shiboken6
+pkgver=6.12.1
+pkgrel=2.1
+pkgdesc='Python/C++ bindings runtime and development headers (CHL)'
+arch=('x86_64')
+url='https://doc.qt.io/qtforpython-6/shiboken6/'
+license=('GPL-3.0-only' 'LGPL-3.0-only' 'LicenseRef-Qt-Commercial' 'Qt-GPL-exception-1.0')
+depends=('glibc' 'libgcc' 'libstdc++' 'python>=3.14' 'python<3.15')
+makedepends=('libarchive' 'zstd')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+source=('shiboken6-6.12.1-chl.tar')
+noextract=('shiboken6-6.12.1-chl.tar')
+sha256sums=('70a2ed560e9530c232156a567933661edd0c9f6ae4bf42c31353d04d47ea1025')
+
+package() {
+    bsdtar --no-same-owner -xf "$srcdir/shiboken6-6.12.1-chl.tar" -C "$pkgdir" || return 1
+    test -f "$pkgdir/usr/lib/python3.14/site-packages/shiboken6/_config.py" || return 1
+    test -f "$pkgdir/usr/lib/libshiboken6.abi3.so.6.12" || return 1
+}

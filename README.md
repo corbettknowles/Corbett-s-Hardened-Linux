@@ -109,3 +109,9 @@ in mind. Please report anything broken, including:
 See `BUILD_NOTES.md` for the full technical build notes and
 `KNOWN_ISSUES.md` for what's already been identified and is being worked
 on.
+
+## Package licenses and source code
+
+The [third-party notices](THIRD-PARTY-NOTICES.md) identify the upstream projects and license declarations for 59 signed CHL packages. Find each archive in the [source manifest](SOURCE-MANIFEST.tsv), then consult [source provenance](SOURCE-PROVENANCE.md) for the evidence, build inputs and remaining gaps.
+
+[Original notices](LICENSES/INDEX.tsv) · [Package verification](PACKAGE-EVIDENCE.tsv) · [Source snapshots](Sources/) · [Packaging recipes](Packaging/) · [SourceForge copy](https://sourceforge.net/projects/hardened-arch/files/Packages/Licensing-and-Source-Provenance/)

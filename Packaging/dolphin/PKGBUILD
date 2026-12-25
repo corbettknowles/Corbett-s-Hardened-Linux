@@ -1,0 +1,18 @@
+pkgname=dolphin
+pkgver=27.03.70
+url='https://apps.kde.org/dolphin/'
+# CHL experimental binaries. Prepare the verified staging tree before packaging.
+# The maintainer signs separately. No source download or compile step.
+pkgrel=1.1
+arch=('x86_64')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+pkgdesc='KDE file manager for CHL XFCE'
+license=(GPL-2.0-or-later LGPL-2.0-or-later)
+depends=('attica>=6.29.0' glibc 'kbookmarks>=6.29.0' 'kcmutils>=6.29.0' 'kcodecs>=6.29.0' 'kcolorscheme>=6.29.0' 'kcompletion>=6.29.0' 'kconfig>=6.29.0' 'kconfigwidgets>=6.29.0' 'kcoreaddons>=6.29.0' 'kcrash>=6.29.0' 'kdbusaddons>=6.29.0' 'kfilemetadata>=6.29.0' 'kguiaddons>=6.29.0' 'ki18n>=6.29.0' 'kiconthemes>=6.29.0' kio-extras 'kio>=6.29.0' 'kitemviews>=6.29.0' 'kjobwidgets>=6.29.0' 'knewstuff>=6.29.0' 'knotifications>=6.29.0' 'kparts>=6.29.0' 'kservice>=6.29.0' 'ktextwidgets>=6.29.0' 'kwidgetsaddons>=6.29.0' 'kwindowsystem>=6.29.0' 'kxmlgui>=6.29.0' libgcc libglvnd libstdc++ libx11 libxkbcommon python 'qt6-base>=6.12' 'qt6-declarative>=6.12' 'solid>=6.29.0' 'sonnet>=6.29.0')
+
+package() {
+    local tree="$startdir/staging/dolphin/usr"
+    [[ -x "$tree/bin/dolphin" && -e "$tree/lib/libdolphinprivate.so.6" ]] || return 1
+    cp -a --no-preserve=ownership -- "$tree" "$pkgdir/"
+}

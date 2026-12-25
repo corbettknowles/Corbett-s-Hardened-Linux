@@ -1,0 +1,73 @@
+from pathlib import Path as P
+import collections,csv,struct,re,os,sys,mmap
+h=P.home();k=h/'kde/usr'; l=P(sys.argv[1]); inputs=list(csv.reader(open(l/'kf6-inputs.tsv'),delimiter='\t'))[1:]
+def scan(f):
+ with open(f,'rb') as fp:
+  if fp.read(4)!=b'\x7fELF':return None
+  with mmap.mmap(fp.fileno(),0,access=mmap.ACCESS_READ) as d:
+   off=struct.unpack_from('<Q',d,40)[0];size,num,idx=struct.unpack_from('<HHH',d,58);sects=[struct.unpack_from('<IIQQQQIIQQ',d,off+i*size) for i in range(num)];names=d[sects[idx][4]:sects[idx][4]+sects[idx][5]]
+   bad=[];need=[];soname=[];rp=[];ids=[]
+   for row in sects:
+    if not row[2]&2 or row[1]==8: continue
+    sn=names[row[0]:].split(b'\x00')[0].decode()
+    if row[1]==6:
+     strs=sects[row[6]]
+     for off2 in range(row[4],row[4]+row[5],16):
+      tag,val=struct.unpack_from('<QQ',d,off2)
+      if tag==0:break
+      if tag in (1,14,15,29):
+       st=strs[4]+val
+       {1:need,14:soname,15:rp,29:rp}[tag].append(d[st:d.find(b'\0',st)].decode())
+    if sn=='.note.gnu.build-id':ids.append(d[row[4]+16:row[4]+row[5]].hex())
+    for enc in ('ascii','utf-16-le'):
+     tag='@WORKSPACE@'.encode(enc)
+     start=d.find(tag,row[4],row[4]+row[5])
+     if start>=0:bad.append((sn,d[start:start+220].decode(enc,errors='ignore').split('\x00')[0][:90]))
+   return bad,need,soname,rp,ids
+
+import shutil,subprocess as sp,stat,filecmp
+p=P.cwd(); x=P(sys.argv[2]);stage=p/'staging';job=l.name
+bk=h/'chl-packages/dolphin-backups'/job/'staged-before-rpath'
+assert stage.resolve()==stage and bk.resolve()==bk and x.resolve()==x
+def cmd(argv):return sp.check_output(argv,stderr=sp.STDOUT,text=True)
+lines=[r.split('\t') for r in (l/'elf-plan.tsv').read_text().splitlines()]
+records=[];cm=[];links={}; candidates=[]
+for mod,key,src,mode in lines:
+ src=P(src)
+ assert src.is_file() and src.resolve()==src,src
+ assert src.is_relative_to(h/'kde/build') or src.is_relative_to(h/'dolphin/build-chl') or src.is_relative_to(x/'build')
+ dst=(stage/mod if mod=='dolphin' else stage/'frameworks'/mod)/key
+ assert dst.resolve()==dst and not dst.exists(),dst
+ candidates.append((mod,key,src,mode,dst))
+for mod,key,src,mode,dst in candidates:
+ dst.parent.mkdir(exist_ok=True,parents=True)
+ old=scan(src);assert old
+ assert src.read_bytes()[:6]==b'\x7fELF\x02\x01'
+ if any(sn!='.dynstr' for sn,st in old[0]):raise RuntimeError(str(src)+str(old[0]))
+ if mode=='rebuild':
+  ref=next(h/'kde/usr'/r.split('\t')[1] for r in (l/'kf6-elf.tsv').read_text().splitlines() if r.split('\t')[0]==mod and P(r.split('\t')[1]).name==src.name)
+  assert old[2]==scan(ref)[2],(src,ref)
+ sp.run(['/usr/bin/strip','--strip-unneeded','-o',dst,src],check=True)
+ dst.chmod(0o755)
+ saved=bk/dst.relative_to(stage)
+ saved.parent.mkdir(exist_ok=True,parents=True)
+ assert not saved.exists()
+ shutil.copy2(dst,saved)
+ assert filecmp.cmp(saved,dst,shallow=False)
+ assert saved.stat().st_mtime_ns==dst.stat().st_mtime_ns and saved.stat().st_mode==dst.stat().st_mode
+ cm.append('file(RPATH_REMOVE FILE "' + str(dst) + '")\n')
+ records.append((mod,key,src,mode,dst,old,saved))
+print('New staged ELF copies, with byte-verified pre-relocation backups',len(records))
+cmf=x/'remove-stage-paths.cmake'
+with cmf.open('x') as script:script.writelines(cm)
+with (l/'rpath-removal.log').open('x') as log:sp.run(['cmake','-P',cmf],stdout=log,stderr=sp.STDOUT,check=True)
+problems=[]
+with (l/'elf-final.tsv').open('x') as fp:
+ for mod,key,src,mode,dst,old,saved in records:
+  new=scan(dst);d=dst.read_bytes()
+  if new[0] or new[3] or new[1:3]!=old[1:3] or new[4]!=old[4] or b'@WORKSPACE@' in d or '@WORKSPACE@'.encode('utf-16-le') in d or d[18:20]!=b'\x3e\x00':
+   problems.append((key,new[0],new[3],new[1:3]!=old[1:3],new[4]!=old[4]))
+  print(mod,key,' '.join(new[1]),' '.join(new[2]),mode,str(src),str(saved),repr(old[3]),repr(new[3]),sep='\t',file=fp)
+print('ELF version, SONAME, path and architecture failures',len(problems),problems[:6])
+assert not problems
+

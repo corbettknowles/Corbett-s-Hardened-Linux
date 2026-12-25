@@ -1,0 +1,63 @@
+from pathlib import Path as P
+import shutil,subprocess as sp,hashlib,os,sys,stat
+q=P.cwd();src=P.home()/'pyside-setup'
+assert q.parent==P.home()/'chl-packages' and not os.getuid()==0
+for which,name,mod,desc,deps in [
+ ('runtime','shiboken6','shiboken6','Python/C++ bindings runtime and development headers',[]),
+ ('generator','shiboken6-generator','shiboken6_generator','Python/C++ bindings generator and CMake tools',['shiboken6=6.12.1','clang-libs>=23.1','clang-libs<23.2','libxml2','libxslt','llvm','qt6-base>=6.12.1','qt6-base<6.13'])]:
+ stage=q/'staging'/which;recipe=q/'recipes'/name;recipe.mkdir()
+ root=recipe/'payload'; root.mkdir()
+ for f in sorted((stage/'usr').rglob('*')):
+  rel=f.relative_to(stage)
+  if rel.parts[1] not in ('lib','bin','include') or rel.parts[1:3]==('lib','wheels'):continue
+  if not f.is_file():continue
+  out=root/rel
+  out.parent.mkdir(parents=True,exist_ok=True)
+  if f.name=='libshiboken6.abi3.so.6.12':
+   shutil.copy2(f,out.parent/(f.name+'.1'))
+   out.symlink_to(f.name+'.1')
+  else:shutil.copy2(f,out,follow_symlinks=False)
+ py=root/'usr/lib/python3.14/site-packages'
+ assert (py/mod/'_config.py').is_file() and (q/'SOURCE-COMMIT').read_text().strip() in (py/mod/'_config.py').read_text()
+ meta=py/(mod+'-6.12.1.dist-info');meta.mkdir()
+ (meta/'METADATA').write_text('Metadata-Version: 2.1\nName: '+name+'\nVersion: 6.12.1\nSummary: '+desc+'\nRequires-Python: >=3.10,<3.16\nLicense: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only\n'+('Requires-Dist: shiboken6==6.12.1\n' if which=='generator' else '')+'\n')
+ (meta/'INSTALLER').write_text('pacman\n')
+ shutil.copytree(src/'LICENSES',root/'usr/share/licenses'/name)
+ for f in root.rglob('*'):
+  if f.is_symlink(): assert f.resolve(strict=True).is_relative_to(root)
+  if f.is_file():
+   data=f.read_bytes()
+   assert b'@WORKSPACE@/' not in data and b'/mnt/c/' not in data,f
+   if data.startswith(b'\x7fELF') and not f.is_symlink():
+    print(f.relative_to(root),sp.check_output(['file','-b',f],text=True).strip())
+ dep=['glibc','libgcc','libstdc++','python>=3.14','python<3.15']+deps
+ assert not sp.check_output(['pacman','-T',*dep],text=True).strip()
+ payload=recipe/(name+'-6.12.1-chl.tar')
+ sp.run(['bsdtar','-cf',payload,'-C',root,'usr'],check=True)
+ sha=hashlib.sha256(payload.read_bytes()).hexdigest()
+ build="""# CHL native repack of Qt for Python v6.12.1. See SOURCE-COMMIT and evidence.
+pkgname=@NAME@
+pkgver=6.12.1
+pkgrel=2.1
+pkgdesc='@DESC@ (CHL)'
+arch=('x86_64')
+url='https://doc.qt.io/qtforpython-6/shiboken6/'
+license=('GPL-3.0-only' 'LGPL-3.0-only' 'LicenseRef-Qt-Commercial' 'Qt-GPL-exception-1.0')
+depends=(@DEP@)
+makedepends=('libarchive' 'zstd')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+source=('@FILE@')
+noextract=('@FILE@')
+sha256sums=('@SHA@')
+
+package() {
+    bsdtar --no-same-owner -xf "$srcdir/@FILE@" -C "$pkgdir" || return 1
+    test -f "$pkgdir/usr/lib/python3.14/site-packages/@MOD@/_config.py" || return 1
+    test -@MODE@ "$pkgdir/usr/@TEST@" || return 1
+}
+"""
+ for k,v in dict(NAME=name,DESC=desc,DEP=' '.join(repr(x) for x in dep),FILE=payload.name,SHA=sha,MOD=mod,MODE='x' if which=='generator' else 'f',TEST='bin/shiboken6' if which=='generator' else 'lib/libshiboken6.abi3.so.6.12').items():build=build.replace('@'+k+'@',v)
+ (recipe/'PKGBUILD').write_text(build)
+ sp.run(['bash','-n',recipe/'PKGBUILD'],check=True)
+ print(name,'dependency and syntax PASS')

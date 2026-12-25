@@ -35,7 +35,7 @@ CHL package signatures authenticate the distributed package archives. They do no
 
 ## Source Availability
 
-Corresponding source code, applicable modifications, build recipes and associated materials are provided in accordance with the licensing requirements of each redistributed component.
+For the 59 signed CHL packages, see the [package notices](THIRD-PARTY-NOTICES.md), [source manifest](SOURCE-MANIFEST.tsv) and [provenance report](SOURCE-PROVENANCE.md). The report identifies available sources, patches, build materials and unresolved correspondence or licensing questions.
 
 ## Disclaimer
 

@@ -1,0 +1,27 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/fish-shell at 9fd4694b63c03e4b67c93f86e05fe445de9833bd
+# Original build tools (see records for feature choices): cmake git jq ninja python-sphinx rust
+pkgname=fish
+pkgver=4.10.0
+pkgrel=1.1
+pkgdesc='Smart and user friendly shell intended mostly for interactive use (CHL)'
+arch=(x86_64)
+url=https://fishshell.com/
+license=('GPL-2.0-only AND BSD-3-Clause AND ISC AND MIT AND PSF-2.0')
+makedepends=(coreutils python libarchive zstd)
+backup=(etc/fish/config.fish)
+optdepends=('python: man page completion parser / web config tool' 'pkgfile: command-not-found hook' 'groff: --help for built-in commmands' 'mandoc: --help for built-in commmands (alternative)' 'xsel: X11 clipboard integration' 'xclip: X11 clipboard integration (alternative)' 'wl-clipboard: Wayland clipboard integration' 'man-db: manual page lookup')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(2a4313fbb7c71f3319c8caad4530c4a8493c6818f79575cea381af28290914ab e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=(glibc libgcc pcre2)
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

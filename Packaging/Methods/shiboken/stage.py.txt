@@ -1,0 +1,42 @@
+import os,subprocess as sp,shutil,re,hashlib
+from pathlib import Path as P
+q=P.cwd(); src=P.home()/'pyside-setup'
+assert os.getuid()!=0 and q.parent==P.home()/'chl-packages'
+rev='64a6b68ee0c82fe10e73235113f6362593c33a9a'
+assert sp.check_output(['git','-C',src,'rev-parse','v6.12.1^{commit}','HEAD'],text=True).split()==[rev,rev]
+(q/'SOURCE-COMMIT').write_text(rev+'\n')
+def hashfile(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+for part in ['generator','runtime']:
+ build=src/('build-chl-'+part); dest=q/'staging'/part
+ dest.mkdir(); ins=q/'install-scripts'/part
+ files=list(build.rglob('cmake_install.cmake'))
+ for f in files:
+  script=f.read_text()
+  for l in script.splitlines():
+   if 'execute_process(' in l: assert '/strip"' in l and 'DESTDIR' in l
+   if 'file(REMOVE' in l:assert '_cmake_old_config_files' in l and 'DESTDIR' in script
+   if 'file(WRITE' in l: assert str(build) in l and 'manifest' in l.lower()
+   if 'file(INSTALL' in l: assert 'DESTINATION "${CMAKE_INSTALL_PREFIX}/' in l or 'DESTINATION "/usr/lib/python3.14/' in l
+   if 'include("' in l:assert str(build) in l and ('cmake_install.cmake' in l or 'OPTIONAL' in l)
+  path=ins/f.relative_to(build);path.parent.mkdir(parents=True,exist_ok=True)
+  script=script.replace('include("'+str(build),'include("'+str(ins)).replace('file(WRITE "'+str(build),'file(WRITE "'+str(ins))
+  path.write_text(script)
+  with (q/'evidence'/('install-'+part+'.diff')).open('a') as fh:
+   assert sp.run(['diff','-u',f,path],stdout=fh).returncode in (0,1)
+ for name in ['CMakeCache.txt','.ninja_log','Testing/Temporary/LastTest.log','install_manifest.txt']:
+  fr=build/name
+  if fr.is_file():
+   saved=q/'evidence'/part/fr.name;saved.parent.mkdir(exist_ok=True)
+   shutil.copy2(fr,saved);assert hashfile(fr)==hashfile(saved)
+ with (q/'logs'/(part+'-destdir.log')).open('x') as log:
+  sp.run(['cmake','-DCMAKE_INSTALL_PREFIX=/usr','-DCMAKE_INSTALL_CONFIG_NAME=Release','-P',ins/'cmake_install.cmake'],env=dict(os.environ,DESTDIR=str(dest)),stdout=log,stderr=sp.STDOUT,check=True)
+ manifest=(ins/'install_manifest.txt').read_text().splitlines()
+ assert all((dest/x.lstrip('/')).is_file() for x in manifest)
+ print(part,len(manifest),'files staged')
+ if part=='generator':
+  older=q.parent/'shiboken6-generator/staging'
+  for f in manifest:
+   f=f.lstrip('/');assert hashfile(older/f)==hashfile(dest/f),f
+  print('Generator matches preserved staging')
+ for f in dest.rglob('*'):
+  if f.is_file() and b'@WORKSPACE@/' in f.read_bytes():print('embedded path',f.relative_to(dest))

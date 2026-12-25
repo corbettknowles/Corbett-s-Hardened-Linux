@@ -1,0 +1,25 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/JetBrainsMono at cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9
+# Original build tools (see records for feature choices): 
+pkgname=ttf-jetbrains-mono
+pkgver=2.304
+pkgrel=1.1
+pkgdesc='Typeface for developers, by JetBrains (CHL)'
+arch=(any)
+url=https://jetbrains.com/lp/mono
+license=(OFL-1.1)
+makedepends=(coreutils python libarchive zstd)
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(71eaced69746c8fbbeaea1aaf51aa16fd89b61cc7442aa2f8f9283913c4dd261 e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=()
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

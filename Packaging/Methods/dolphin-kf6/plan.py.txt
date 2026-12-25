@@ -1,0 +1,58 @@
+from pathlib import Path as P
+import csv,os,re,stat,shutil,sys,subprocess as sp,collections,datetime
+p=P.cwd();l=P(sys.argv[1]);x=P(sys.argv[2]);h=P('@WORKSPACE@');s=h/'dolphin';b=s/'build-chl';k=h/'kde/usr'
+assert p==h/'chl-packages/dolphin' and x.resolve().parent==p/'staging'
+def rows(f):
+ return [z.split('\t') for z in f.read_text().splitlines()]
+def record(f,text):
+ with f.open('x') as fd:fd.write(text)
+def rewrite(a):
+ return a.replace('lib/libexec/kf6/','lib/kf6/').replace('lib/plugins/','lib/qt6/plugins/').replace('lib/qml/','lib/qt6/qml/')
+def copy(src,dst,program=False):
+ dst.parent.mkdir(parents=True,exist_ok=True)
+ assert not dst.exists() and not dst.is_symlink(),dst
+ if src.is_symlink():
+  assert not os.readlink(src).startswith('/') and (src.parent/os.readlink(src)).exists()
+  os.symlink(os.readlink(src),dst)
+ else:
+  assert src.resolve()==src and src.is_file(),src
+  data=src.read_bytes();original=data
+  if dst.suffix in ['.cmake','.pc','.service','.desktop','.conf','.sh','.pri','.prl','.ini','.xml','.json']:
+   data=rewrite(data.decode().replace(str(k),'/usr')).encode()
+  assert b'@WORKSPACE@' not in data and '@WORKSPACE@'.encode('utf-16-le') not in data,src
+  if data!=original:diffs.append((src,dst))
+  with dst.open('xb') as f:f.write(data)
+  dst.chmod(0o755 if program or src.stat().st_mode&0o111 else 0o644)
+  shutil.copystat(src,dst) if not program and data==original and stat.S_IMODE(src.stat().st_mode) in [0o644,0o755] else None
+mods=sorted({r[1] for r in rows(l/'kf6-inputs.tsv')[1:]})
+assert len(mods)==28
+exclude=[];diffs=[];fileplan=[];elfplan=[]; owners={};main={};sources=[]
+info={(r[0],r[1]):P(r[2]) for r in rows(l/'build-elf.tsv')}
+assert len(info)==122
+replace={'lib/libKF6ConfigCore.so.6.29.0','lib/libKF6Crash.so.6.29.0','lib/libKF6FileMetaData.so.6.29.0','lib/libKF6KIOCore.so.6.29.0','lib/libKF6SonnetCore.so.6.29.0','lib/libexec/kf6/kconf_update','lib/plugins/kf6/kfilemetadata/kfilemetadata_popplerextractor.so','lib/plugins/kf6/kfilemetadata/kfilemetadata_ffmpegextractor.so'}
+for mod,rel in rows(l/'kf6-files.tsv'):
+ f=k/rel
+ if re.search('^lib/python[0-9]|(^|/)PySide6/|^share/kf6/searchproviders/flatpak.desktop$',rel):
+  exclude.append((mod,rel,'CHL exclusion'));continue
+ key='usr/'+rewrite(rel)
+ assert key not in owners
+ owners[key]=mod
+ if (mod,rel) in info:
+  src=info[(mod,rel)]
+  if rel in replace:
+   src=x/'build'/mod/src.relative_to(h/'kde/build'/mod)
+  elfplan.append((mod,key,src,'rebuild' if rel in replace else 'reuse'))
+ else:fileplan.append((mod,key,f,'link' if f.is_symlink() else 'file'))
+for path,src,kind,target in rows(p/'logs/planned-files.tsv')[1:]:
+ key=path.lstrip('/'); assert key not in owners and key.startswith('usr/')
+ owners[key]='dolphin'
+ if kind in ['MODULE','SHARED_LIBRARY','EXECUTABLE'] and not P(src).is_symlink():elfplan.append(('dolphin',key,P(src),'reuse'))
+ else:fileplan.append(('dolphin',key,P(src),kind))
+assert len(elfplan)==134 and sum(x[3]=='rebuild' for x in elfplan)==8
+assert len(exclude)==11
+record(l/'elf-plan.tsv',''.join('\t'.join(map(str,r))+'\n' for r in elfplan))
+record(l/'exclusions.tsv',''.join('\t'.join(r)+'\n' for r in exclude))
+record(l/'nonelf-plan.tsv',''.join('\t'.join(map(str,r))+'\n' for r in fileplan))
+assert len(sys.argv)==3
+print(len(elfplan),'ELFs,',len(fileplan),'other entries,',len(exclude),'excluded')
+

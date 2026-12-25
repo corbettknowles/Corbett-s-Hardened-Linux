@@ -1,0 +1,25 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/xfce-source-build/gtk-layer-shell at 91e5ef02b557f93337bcc11ffe8c0a251aa9ab52
+# Original build tools (see records for feature choices): gobject-introspection gtk-doc meson ninja wayland-protocols
+pkgname=gtk-layer-shell
+pkgver=0.8.2
+pkgrel=1.1
+pkgdesc='Library to create Wayland desktop components using the Layer Shell protocol (CHL)'
+arch=(x86_64)
+url=https://github.com/wmww/gtk-layer-shell
+license=(LGPL-3.0-or-later MIT)
+makedepends=(coreutils python libarchive zstd)
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(6e2889158598b8cbd705a05535a094f891a008330d4b8d8eef24f35b044f7b15 e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=('glib2>=2.80' glibc 'gtk3>=3.24.41' 'wayland>=1.22')
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

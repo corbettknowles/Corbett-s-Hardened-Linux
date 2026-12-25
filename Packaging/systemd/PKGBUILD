@@ -1,0 +1,246 @@
+pkgbase=systemd
+pkgname=('systemd'
+         'systemd-libs'
+         'systemd-sysvcompat'
+         'systemd-ukify')
+
+pkgver=263
+pkgrel=1.1
+arch=('x86_64')
+url='https://github.com/systemd/systemd'
+license=('LGPL-2.1-or-later')
+options=('!strip' '!debug' 'emptydirs')
+
+source=('systemd-263-payload.tar'
+        'arch.conf'
+        'loader.conf'
+        'splash-arch.bmp'
+        'systemd-user.pam'
+        'systemd-hook'
+        '20-systemd-sysusers.hook'
+        '21-systemd-tmpfiles.hook'
+        '25-systemd-binfmt.hook'
+        '25-systemd-catalog.hook'
+        '25-systemd-hwdb.hook'
+        '25-systemd-sysctl.hook'
+        '30-systemd-daemon-reload-system.hook'
+        '30-systemd-daemon-reload-user.hook'
+        '35-systemd-enqueue-marked.hook'
+        '35-systemd-udev-reload.hook'
+        '35-systemd-update.hook'
+        '36-systemd-modules-load.hook')
+
+noextract=('systemd-263-payload.tar')
+
+package_systemd() {
+    pkgdesc='CHL system and service manager with SELinux support'
+
+    license+=('CC0-1.0' 'GPL-2.0-or-later' 'MIT-0')
+
+    depends=("systemd-libs=${pkgver}-${pkgrel}"
+             'acl' 'bash' 'cryptsetup' 'dbus'
+             'dbus-units' 'glibc' 'kbd' 'kmod'
+             'hwdata' 'libgcrypt' 'libxcrypt'
+             'libidn2' 'lz4' 'pam' 'libelf'
+             'libgcc' 'libseccomp' 'util-linux'
+             'xz' 'pcre2' 'audit' 'openssl'
+             'libselinux')
+
+    provides=('nss-myhostname'
+              "systemd-tools=$pkgver"
+              "udev=$pkgver")
+
+    conflicts=('nss-myhostname' 'systemd-tools' 'udev'
+               'mkinitcpio<38-1')
+
+    replaces=('nss-myhostname' 'systemd-tools' 'udev')
+
+    optdepends=('curl: remote image operations'
+                'gnutls: remote journal support'
+                'iptables: firewall features'
+                'libarchive: archive support'
+                'libbpf: BPF support'
+                'libfido2: FIDO2 support'
+                'libmicrohttpd: remote journal support'
+                'libp11-kit: PKCS11 support'
+                'libpwquality: password quality checks'
+                'polkit: authorization management'
+                'qemu-base: virtual machine support'
+                'qrencode: QR codes'
+                'quota-tools: quota management'
+                'tpm2-tss: TPM2 support'
+                'systemd-sysvcompat: SysV compatibility'
+                'systemd-ukify: unified kernel images')
+
+    install=systemd.install
+
+    cd "$srcdir" || return 1
+
+    bsdtar -xf systemd-263-payload.tar \
+        -C "$pkgdir" || return 1
+
+    mkdir -p split-libs/lib || return 1
+
+    mv "$pkgdir"/usr/lib/libsystemd*.so* split-libs/lib/ || return 1
+    mv "$pkgdir"/usr/lib/libudev*.so* split-libs/lib/ || return 1
+
+    for f in "$pkgdir"/usr/lib/libnss*.so*; do
+        if [[ -e "$f" || -L "$f" ]]; then
+            mv "$f" split-libs/lib/ || return 1
+        fi
+    done
+
+    mv "$pkgdir/usr/lib/pkgconfig" split-libs/lib/ || return 1
+    mv "$pkgdir/usr/include" split-libs/ || return 1
+
+    mkdir -p split-ukify/{bin,systemd,install.d} || return 1
+
+    mv "$pkgdir/usr/bin/ukify" split-ukify/bin/ || return 1
+    mv "$pkgdir/usr/lib/systemd/ukify" split-ukify/systemd/ || return 1
+
+    mv "$pkgdir/usr/lib/kernel/install.d/60-ukify.install" \
+        split-ukify/install.d/ || return 1
+
+    rm -f "$pkgdir"/usr/bin/{halt,init,poweroff,reboot,shutdown}
+    rm -f "$pkgdir/usr/bin/resolvconf"
+
+    rm -f "$pkgdir"/usr/share/factory/etc/{issue,nsswitch.conf}
+
+    sed -i \
+        -e '/^C \/etc\/nsswitch\.conf/d' \
+        -e '/^C \/etc\/issue/d' \
+        "$pkgdir/usr/lib/tmpfiles.d/etc.conf" || return 1
+
+    install -d -m0755 "$pkgdir/usr/lib/systemd/system-preset"
+
+    echo 'disable *' > \
+        "$pkgdir/usr/lib/systemd/system-preset/99-default.preset"
+
+    install -d -o root -g root -m2755 \
+        "$pkgdir/var/log/journal"
+
+    install -D -m0644 arch.conf \
+        "$pkgdir/usr/share/systemd/bootctl/arch.conf"
+
+    install -D -m0644 loader.conf \
+        "$pkgdir/usr/share/systemd/bootctl/loader.conf"
+
+    install -D -m0644 splash-arch.bmp \
+        "$pkgdir/usr/share/systemd/bootctl/splash-arch.bmp"
+
+    install -D -m0755 systemd-hook \
+        "$pkgdir/usr/share/libalpm/scripts/systemd-hook"
+
+    install -D -m0644 -t \
+        "$pkgdir/usr/share/libalpm/hooks" *.hook
+
+    install -D -m0644 systemd-user.pam \
+        "$pkgdir/usr/lib/pam.d/systemd-user"
+
+    install -d -m0700 "$pkgdir/etc/cryptsetup-keys.d"
+
+    install -d -m0755 "$pkgdir/usr/share/licenses/systemd"
+
+    if [[ -f "$pkgdir/usr/share/doc/systemd/LICENSES/MIT-0.txt" ]]; then
+        ln -s /usr/share/doc/systemd/LICENSES/MIT-0.txt \
+            "$pkgdir/usr/share/licenses/systemd/MIT-0.txt"
+    fi
+
+    if [[ ! -e "$pkgdir/usr/bin/installkernel" &&
+          ! -L "$pkgdir/usr/bin/installkernel" ]]; then
+        ln -s kernel-install "$pkgdir/usr/bin/installkernel"
+    fi
+
+      backup=('etc/systemd/coredump.conf'
+            'etc/systemd/homed.conf'
+            'etc/systemd/journald.conf'
+            'etc/systemd/journal-remote.conf'
+            'etc/systemd/journal-upload.conf'
+            'etc/systemd/logind.conf'
+            'etc/systemd/networkd.conf'
+            'etc/systemd/oomd.conf'
+            'etc/systemd/pstore.conf'
+            'etc/systemd/report-geoip.conf'
+            'etc/systemd/resolved.conf'
+            'etc/systemd/sleep.conf'
+            'etc/systemd/system.conf'
+            'etc/systemd/timesyncd.conf'
+            'etc/systemd/user.conf'
+            'etc/udev/iocost.conf'
+            'etc/udev/udev.conf')
+}
+
+package_systemd-libs() {
+    pkgdesc='CHL systemd client libraries'
+
+    license+=('CC0-1.0'
+              'GPL-2.0-or-later WITH Linux-syscall-note')
+
+    depends=('glibc' 'libgcc' 'libgcc_s.so'
+             'libgcrypt' 'lz4' 'xz' 'zstd')
+
+    provides=('libsystemd' 'libsystemd.so' 'libudev.so')
+    conflicts=('libsystemd')
+    replaces=('libsystemd')
+
+    mkdir -p "$pkgdir/usr" || return 1
+
+    mv "$srcdir/split-libs/lib" "$pkgdir/usr/lib" || return 1
+    mv "$srcdir/split-libs/include" "$pkgdir/usr/include" || return 1
+}
+
+package_systemd-sysvcompat() {
+    pkgdesc='CHL SysV compatibility for systemd'
+
+    depends=("systemd=${pkgver}-${pkgrel}")
+    conflicts=('sysvinit')
+
+    mkdir -p "$pkgdir/usr/bin" || return 1
+
+    ln -s ../lib/systemd/systemd "$pkgdir/usr/bin/init"
+
+    for tool in halt poweroff reboot shutdown; do
+        ln -s systemctl "$pkgdir/usr/bin/$tool"
+    done
+}
+
+package_systemd-ukify() {
+    pkgdesc='CHL unified kernel image generation utility'
+
+    provides=('ukify')
+
+    depends=("systemd=${pkgver}-${pkgrel}"
+             'binutils' 'python'
+             'python-cryptography' 'python-pefile')
+
+    optdepends=('python-pillow: splash image support'
+                'sbsigntools: kernel signing')
+
+    mkdir -p "$pkgdir/usr/lib/kernel" || return 1
+
+    mv "$srcdir/split-ukify/bin" "$pkgdir/usr/bin" || return 1
+
+    mv "$srcdir/split-ukify/systemd" \
+        "$pkgdir/usr/lib/systemd" || return 1
+
+    mv "$srcdir/split-ukify/install.d" \
+        "$pkgdir/usr/lib/kernel/install.d" || return 1
+}
+sha256sums=('a2fe111e14102f7a106bde990512ccf88dfc6a67b419d1962d41e60d7442407c'
+            'e81d73077046628ba495ed07abfc819ea270d773fe806b3ff0af527a2c6b5d42'
+            '45bde2e7da268c2cdd00efe6973821f92a51357d2009874adf8d854f850db349'
+            'd0ec3070db1f29799adbc8be8a26341290d2df4bf35939a5adce8e7947bad3bf'
+            '4cfa4fc03f5911ec32d1aca4bfb998a06870dc38b152b4eb27283997b813118b'
+            '90e00dd01359565be85a8cdd93b424b4c1c89563300d16eaf0e7eedc349bf9fc'
+            'f55162dc55268aa3850ef410aa1e444defa0f68b996e415c8b8bc04d63053e7a'
+            '3cfdc3c21d32cc35b1315f4ff4df87238bc7d2c27bdcf4e5a70600832c481e95'
+            'a938701f4244ebdc4ae88ed0032a8315b68f086c6e45d9f2e34ef9442a8f6b47'
+            'be3c749ed51ee26c8412e0304a41ac5e00e668f4d5227b5f359a3b0c31d18d5d'
+            'b19b23467dc33b3e8267cabea10726b0d181e0de1b491ec538b9fb620bccf57f'
+            '1af0fbaeaf974fe3d8409854179fac68e8461524dd49849b7e889374363ce3c9'
+            '2d2733a167ee360a36d6cc613001913deb62f199d73e86d39bfe06e669f4b066'
+            '5e35263da327771ec1b9bff1d792b0da4c802f0322e40838f07554788fc191e2'
+            '579f3f004a150e318dc9abf166ad6a6fe40ea20d210e8f8219d85791459b5e8e'
+            'f6364443609b1d5a07f385e7228ace0eae5040ae3bbd4e00ed5033ef1b19e4b9'
+            '1090b7b1edba2042298b609a77bbe122982ca936208408fb79d77b33a2f3c27a'
+            '53e1ac2a7ddcd696f7c8c930bd36c8764b9d46502cf56340c67a579b128dae4c')

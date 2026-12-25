@@ -1,0 +1,21 @@
+# CHL native repack of Qt for Python v6.12.1. See SOURCE-COMMIT and evidence.
+pkgname=shiboken6-generator
+pkgver=6.12.1
+pkgrel=2.1
+pkgdesc='Python/C++ bindings generator and CMake tools (CHL)'
+arch=('x86_64')
+url='https://doc.qt.io/qtforpython-6/shiboken6/'
+license=('GPL-3.0-only' 'LGPL-3.0-only' 'LicenseRef-Qt-Commercial' 'Qt-GPL-exception-1.0')
+depends=('glibc' 'libgcc' 'libstdc++' 'python>=3.14' 'python<3.15' 'shiboken6=6.12.1' 'clang-libs>=23.1' 'clang-libs<23.2' 'libxml2' 'libxslt' 'llvm' 'qt6-base>=6.12.1' 'qt6-base<6.13')
+makedepends=('libarchive' 'zstd')
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge')
+COMPRESSZST=(zstd -c -T2 -)
+source=('shiboken6-generator-6.12.1-chl.tar')
+noextract=('shiboken6-generator-6.12.1-chl.tar')
+sha256sums=('2b60993b2bf421f02fbf8a3c586e5e698d0a9a8ceeae4576d9aa60e439822043')
+
+package() {
+    bsdtar --no-same-owner -xf "$srcdir/shiboken6-generator-6.12.1-chl.tar" -C "$pkgdir" || return 1
+    test -f "$pkgdir/usr/lib/python3.14/site-packages/shiboken6_generator/_config.py" || return 1
+    test -x "$pkgdir/usr/bin/shiboken6" || return 1
+}

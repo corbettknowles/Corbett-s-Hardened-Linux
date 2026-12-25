@@ -1,0 +1,26 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/xfce4-panel at 50cc65dacb6d75dbf6a83664479d3d3ea33bc4a7
+# Original build tools (see records for feature choices): git glib2-devel gobject-introspection meson ninja vala xfce4-dev-tools
+pkgname=xfce4-panel
+pkgver=4.21.4.dev.r8.g50cc65dacb
+pkgrel=1.1
+pkgdesc='Panel for the Xfce desktop environment (CHL development snapshot)'
+arch=(x86_64)
+url=https://docs.xfce.org/xfce/xfce4-panel/start
+license=(GPL-2.0-or-later LGPL-2.1-or-later)
+makedepends=(coreutils python libarchive zstd)
+backup=(etc/xdg/xfce4/panel/default.xml)
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(2a2e8e1c87a72e28481847f5eafa5e8364a170e783b68d55b7c5929f6294c49e e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=(at-spi2-core cairo dbus desktop-file-utils garcon 'gdk-pixbuf2>=2.42.10' 'glib2>=2.80' glibc 'gtk-layer-shell>=0.8.2' 'gtk3>=3.24.41' hicolor-icon-theme libdbusmenu-gtk3 'libwnck3>=43' 'libx11>=1.8.7' 'libxfce4ui>=4.21.11.dev.r26.g5b1ccb4a14' 'libxfce4util>=4.21.2.dev.r3.g820114d816' 'libxfce4windowing>=4.21.0.dev.r9.ge405357240' pango sh 'wayland>=1.22' 'xfce4-session>=4.21.3.dev.r5.g6e9f78ef82' 'xfconf>=4.21.3.dev.r9.g363eabbcac')
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}

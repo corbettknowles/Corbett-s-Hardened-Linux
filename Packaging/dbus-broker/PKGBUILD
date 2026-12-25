@@ -1,0 +1,73 @@
+pkgbase=dbus-broker
+
+pkgname=('dbus-broker'
+         'dbus-broker-units'
+         'dbus-units')
+
+pkgver=37
+pkgrel=3.1
+pkgdesc='CHL D-Bus Broker with SELinux and audit support'
+arch=('x86_64')
+url='https://github.com/bus1/dbus-broker'
+license=('GPL-3.0-or-later')
+
+options=('!strip' '!debug' 'emptydirs')
+
+depends=('audit'
+         'expat'
+         'glibc'
+         'libcap-ng'
+         'libgcc'
+         'systemd-libs'
+         'libselinux')
+
+source=('dbus-broker-payload.tar'
+        'broker-licenses.tar')
+
+noextract=('dbus-broker-payload.tar'
+           'broker-licenses.tar')
+
+package_dbus-broker() {
+    depends+=('libaudit.so'
+              'libcap-ng.so'
+              'libexpat.so'
+              'libsystemd.so')
+
+    install=dbus-broker.install
+
+    bsdtar -xf "$srcdir/dbus-broker-payload.tar" \
+        -C "$pkgdir" || return 1
+
+    mkdir -p "$pkgdir/usr/share/licenses/dbus-broker"
+
+    bsdtar -xf "$srcdir/broker-licenses.tar" \
+        -C "$pkgdir/usr/share/licenses/dbus-broker" || return 1
+}
+
+package_dbus-broker-units() {
+    pkgdesc='CHL D-Bus Broker service aliases'
+
+    depends=('dbus'
+             "dbus-broker=${pkgver}-${pkgrel}")
+
+    provides=('dbus-units')
+    conflicts=('dbus-daemon-units')
+
+    mkdir -p "$pkgdir/usr/lib/systemd/system"
+    mkdir -p "$pkgdir/usr/lib/systemd/user"
+
+    ln -s dbus-broker.service \
+        "$pkgdir/usr/lib/systemd/system/dbus.service"
+
+    ln -s dbus-broker.service \
+        "$pkgdir/usr/lib/systemd/user/dbus.service"
+}
+
+package_dbus-units() {
+    pkgdesc='D-Bus service units default provider'
+    license=('CC0-1.0')
+
+    depends=("dbus-broker-units=${pkgver}-${pkgrel}")
+}
+sha256sums=('3337f08bec94b1417ee3452b0cf300ba98efb86611668366fb650f05b5d5bd9f'
+            '90e6d5970f2b8aced006c2d30b3b812899948750d565d7db2f7f017b7b70f356')

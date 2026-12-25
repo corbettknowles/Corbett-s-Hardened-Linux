@@ -1,0 +1,25 @@
+# CHL native packaging from the retained installation tree. No compilation.
+# Source ~/libxfce4util at 820114d816a6087539df3edda0a4bd9e2c24d4e1
+# Original build tools (see records for feature choices): git gobject-introspection meson ninja vala xfce4-dev-tools
+pkgname=libxfce4util
+pkgver=4.21.2.dev.r3.g820114d816
+pkgrel=1.1
+pkgdesc='Basic utility non-GUI functions for Xfce (CHL development snapshot)'
+arch=(x86_64)
+url=https://docs.xfce.org/xfce/libxfce4util/start
+license=(LGPL-2.0-or-later GPL-2.0-or-later)
+makedepends=(coreutils python libarchive zstd)
+options=('!debug' '!strip' '!lto' '!zipman' '!emptydirs' '!purge' 'libtool' 'staticlibs')
+COMPRESSZST=(zstd -c -T2 -)
+source=('payload.json' 'check-input.py')
+sha256sums=(51586874b86cd4165551b6194694d7a771f7c88d4987f8ed69cf097774979d4a e20eae9c981d3b769566d0601a6e74036589730bc0e488dce0f1819d119588f1)
+
+# makepkg checks packaging tools. Validate target-only dependencies and input bytes independently.
+check() {
+    python -B "$srcdir/check-input.py" "$startdir/payload" "$srcdir/payload.json" || return 1
+}
+
+package() {
+    depends=('glib2>=2.80' glibc)
+    cp -a --no-preserve=ownership -- "$startdir/payload/." "$pkgdir/" || return 1
+}
