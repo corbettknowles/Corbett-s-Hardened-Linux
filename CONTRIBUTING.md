@@ -86,7 +86,9 @@ plan").
 - Confirming the wallpaper/panel-layout and systray plugin fixes across a
   range of real hardware, not just the environments already tested
 - General alpha testing and bug reports from real-world use
-
+- SE Linux 3.12 and reference policy implementation.
+- U Boot integration and implementation
+- Security Testing once alpha release made public (security_test.md) for reporting and guidance  
 ## License
 
 This project is licensed under the **GNU General Public License v3.0
