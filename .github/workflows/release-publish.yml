@@ -1,0 +1,56 @@
+name: Controlled release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v-prefixed tag with a successful release-validation run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Create approved draft release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a successful tag validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9][A-Za-z0-9._+-]*$ ]] || {
+            echo "::error::Release tag must be v-prefixed and contain only version characters."
+            exit 1
+          }
+          commit="$(git rev-list -n 1 "$RELEASE_TAG")"
+          [[ -n "$commit" ]] || {
+            echo "::error::Tag does not resolve to a commit."
+            exit 1
+          }
+          successful_runs="$(gh api "repos/$GH_REPO/actions/workflows/release-validation.yml/runs?head_sha=$commit&status=success&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
+          [[ "$successful_runs" -gt 0 ]] || {
+            echo "::error::No successful release-validation run exists for $RELEASE_TAG ($commit)."
+            exit 1
+          }
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::A release already exists for $RELEASE_TAG."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes \
+            --title "$RELEASE_TAG"

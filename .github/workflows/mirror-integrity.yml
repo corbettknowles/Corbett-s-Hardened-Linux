@@ -1,0 +1,17 @@
+name: Mirror integrity
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "41 5 * * 5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/_validation-runner.yml
+    with:
+      validator: mirror-integrity

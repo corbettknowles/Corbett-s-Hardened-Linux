@@ -1,0 +1,16 @@
+name: Commit validation
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  pull-requests: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/_validation-runner.yml
+    with:
+      validator: commit-validation

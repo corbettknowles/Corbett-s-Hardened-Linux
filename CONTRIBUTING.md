@@ -39,6 +39,9 @@ community spaces.
 - Keep commits scoped — one logical change per commit rather than
   bundling unrelated fixes together
 
+CI checks and release setup are documented in
+[`Documentation/CI_SECURITY.md`](Documentation/CI_SECURITY.md).
+
 ## Pull requests
 
 - PRs should target a specific, described change — explain what problem
