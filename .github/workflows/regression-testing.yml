@@ -1,0 +1,15 @@
+name: Regression testing
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/_validation-runner.yml
+    with:
+      validator: regression-testing

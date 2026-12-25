@@ -1,0 +1,15 @@
+name: Reproducible build verification
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/_validation-runner.yml
+    with:
+      validator: reproducible-build

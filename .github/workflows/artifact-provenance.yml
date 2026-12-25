@@ -1,0 +1,47 @@
+name: Artifact provenance
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    name: Attest published release assets
+    if: github.event.release.assets[0] != null
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Require a verified source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          verified="$(gh api "repos/$GH_REPO/commits/$SOURCE_SHA" --jq '.commit.verification.verified')"
+          [[ "$verified" == "true" ]] || {
+            echo "::error::Release source commit is not verified."
+            exit 1
+          }
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9][A-Za-z0-9._+-]*$ ]] || {
+            echo "::error::Release tag must be v-prefixed and contain only version characters."
+            exit 1
+          }
+          gh release download "$RELEASE_TAG" --dir release-assets
+
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: release-assets/*

@@ -1,0 +1,39 @@
+name: Scheduled security audit
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  audit:
+    uses: ./.github/workflows/_validation-runner.yml
+    with:
+      validator: scheduled-security-audit
+
+  dependabot_alerts:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Fail on open moderate-or-higher Dependabot alerts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          alerts="$(gh api "repos/$GH_REPO/dependabot/alerts?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.security_advisory.severity == "moderate" or .security_advisory.severity == "high" or .security_advisory.severity == "critical") | "#\(.number) \(.security_advisory.severity) \(.dependency.package.name)"')"
+          if [[ -n "$alerts" ]]; then
+            printf '%s\n' "$alerts"
+            echo "::error::Open moderate-or-higher Dependabot alerts require remediation."
+            exit 1
+          fi
+          echo "No open moderate-or-higher Dependabot alerts."

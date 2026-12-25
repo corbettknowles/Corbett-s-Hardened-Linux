@@ -1,0 +1,85 @@
+name: Shared CHL validation runner
+
+on:
+  workflow_call:
+    inputs:
+      validator:
+        description: Validation implemented by .github/scripts/validate.py
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: ${{ inputs.validator }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Detect optional native and policy sources
+        id: source-kinds
+        run: |
+          if git ls-files '*.c' '*.cc' '*.cpp' '*.cxx' | grep -q .; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+          if git ls-files '*.te' | grep -q .; then
+            echo "selinux=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "selinux=false" >> "$GITHUB_OUTPUT"
+          fi
+          if git ls-files '*.iso' | grep -q .; then
+            echo "iso=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "iso=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Python, shell, and archive validators
+        if: inputs.validator == 'all' || inputs.validator == 'python-ci' || inputs.validator == 'regression-testing' || inputs.validator == 'shell-ci' || inputs.validator == 'kernel-validation' || inputs.validator == 'selinux-validation' || inputs.validator == 'systemd-validation' || inputs.validator == 'pam-validation' || inputs.validator == 'pacman-validation' || inputs.validator == 'package-validation' || inputs.validator == 'signature-verification' || inputs.validator == 'license-compliance'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pyflakes3 shellcheck zstd
+
+      - name: Install native compiler
+        if: (inputs.validator == 'native-code-ci' || inputs.validator == 'all') && steps.source-kinds.outputs.native == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang
+
+      - name: Install SELinux policy compiler
+        if: (inputs.validator == 'selinux-validation' || inputs.validator == 'all') && steps.source-kinds.outputs.selinux == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes checkpolicy
+
+      - name: Install ISO validator
+        if: (inputs.validator == 'iso-validation' || inputs.validator == 'all') && steps.source-kinds.outputs.iso == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xorriso
+
+      - name: Run repository validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHL_PACKAGE_PUBLIC_KEY: ${{ vars.PACKAGE_SIGNING_PUBLIC_KEY }}
+          SOURCEFORGE_MIRROR_MANIFEST_URL: ${{ vars.SOURCEFORGE_MIRROR_MANIFEST_URL }}
+          SBOM_OUTPUT: ${{ runner.temp }}/chl-repository-sbom.spdx.json
+          VALIDATOR: ${{ inputs.validator }}
+        run: python .github/scripts/validate.py "$VALIDATOR"
