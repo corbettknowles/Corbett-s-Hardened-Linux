@@ -1,3 +1,45 @@
+name: Repository CI validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Repository validations
+    uses: ./.github/workflows/_validation-runner.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      validator: all
+
+  dependency_review:
+    name: Dependency review
+    uses: ./.github/workflows/dependency-audit.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  codeql:
+    name: CodeQL analysis
+    uses: ./.github/workflows/codeql-analysis.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  sbom:
+    name: Repository SBOM
+    uses: ./.github/workflows/sbom-generation.yml
+    permissions:
+      contents: read
+
   ci_summary:
     name: CI validation summary
     if: always()
