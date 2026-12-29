@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Exec=/usr/bin/firefox %U
+Icon=firefox
+Terminal=false

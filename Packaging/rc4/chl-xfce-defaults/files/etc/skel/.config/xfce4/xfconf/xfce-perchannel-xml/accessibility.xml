@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<channel name="accessibility" version="1.0">
+  <property name="StickyKeys" type="empty">
+    <property name="Enabled" type="bool" value="true"/>
+    <property name="Latch" type="bool" value="true"/>
+    <property name="TwoKeys" type="bool" value="false"/>
+  </property>
+  <property name="SlowKeys" type="empty">
+    <property name="Enabled" type="bool" value="false"/>
+  </property>
+  <property name="BounceKeys" type="empty">
+    <property name="Enabled" type="bool" value="false"/>
+  </property>
+</channel>

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=X-XFCE-Helper
+Name=Konsole
+Icon=utilities-terminal
+StartupNotify=true
+X-XFCE-Binaries=konsole;
+X-XFCE-Category=TerminalEmulator
+X-XFCE-Commands=%B;
+X-XFCE-CommandsWithParameter=%B -e %s;

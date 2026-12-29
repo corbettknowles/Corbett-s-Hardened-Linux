@@ -1,0 +1,157 @@
+#!/usr/bin/python -I
+"""Local review and verification runner. No shell expansion or privileged jobs."""
+import sys, os, time, datetime, fcntl, json, shutil, hashlib, subprocess, uuid
+from pathlib import Path
+
+os.umask(0o077)
+here = Path(__file__).resolve().parent
+repo = here.parent
+state = here / "state"
+logs = here / "runtime/rc4"
+config = state / "rc4.json"
+if not config.is_file():
+    sys.exit("This checkout needs the maintainer's local workflow/state/rc4.json.")
+cfg = json.loads(config.read_text())
+cmd = Path(sys.argv[0]).name.removeprefix("chl-")
+args = sys.argv[1:]
+if cmd == "chl":
+    cmd = args.pop(0) if args else "status"
+jobs = cfg["jobs"]
+if os.getuid() == 0:
+    sys.exit("Run as the development account.")
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+def events():
+    for p in sorted(state.glob("event-*.json")):
+        yield json.loads(p.read_text())
+def save(task, status, **extra):
+    key = str(time.time_ns()) + "-" + uuid.uuid4().hex
+    entry = dict(task=task, status=status, utc=stamp(), **extra)
+    tmp = state / ("pending-" + key)
+    with tmp.open("x") as out:
+        json.dump(entry, out, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
+    os.rename(tmp, state / ("event-" + key + ".json"))
+    fd = os.open(state, os.O_DIRECTORY)
+    os.fsync(fd)
+    os.close(fd)
+def storage():
+    ok = True
+    for name, limit in cfg["minimum_bytes"].items():
+        p = Path(name)
+        if not p.is_mount():
+            print(name, "unavailable")
+            ok = False
+            continue
+        free = shutil.disk_usage(p).free
+        ok &= free >= limit
+        print(name, free, "available bytes, minimum", limit)
+    print("Space gate", "PASS" if ok else "HOLD")
+    return ok
+def signature(j):
+    d = hashlib.sha256(json.dumps(j,sort_keys=True).encode())
+    for name in j["inputs"]:
+        p = repo / name
+        if p.resolve() != p or not p.is_file():
+            raise ValueError("Input missing or linked " + str(p))
+        d.update(p.read_bytes())
+    if "packages" in j:
+        for p in sorted(Path(j["packages"]).iterdir()):
+            s = p.lstat()
+            d.update(str((p.name,s.st_dev,s.st_ino,s.st_size,s.st_ctime_ns)).encode())
+    return d.hexdigest()
+def result(k):
+    j = jobs[k]
+    if "hold" in j:
+        return "HOLD " + j["hold"]
+    row = last.get(k)
+    if not row:
+        return "PENDING"
+    if row["status"] == "RUNNING" and not running:
+        return "INTERRUPTED"
+    if row["status"] == "PASS":
+        try:
+            if (row["fingerprint"] != signature(j) or not Path(row["log"]).is_file()
+                    or row["sha256"] != hashlib.sha256(Path(row["log"]).read_bytes()).hexdigest()):
+                return "STALE"
+        except (ValueError,OSError):
+            return "MISSING"
+    return row["status"]
+lock = (state/"worker.lock").open("a")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    running = False
+except BlockingIOError:
+    running = True
+last = {e["task"]:e for e in events()}
+if cmd == "pause":
+    save("_control","PAUSE")
+    print("Pause requested at the next stage boundary.")
+elif cmd in ("run","resume","verify"):
+    if set(args)-jobs.keys():
+        sys.exit("Unknown job")
+    if running:
+        sys.exit("Worker already running")
+    if cmd == "resume":
+        save("_control","RESUME")
+    for k,j in jobs.items():
+        if args and k not in args:
+            continue
+        if cmd == "verify" and not j.get("check"):
+            continue
+        ctl = [e for e in events() if e["task"]=="_control"]
+        if ctl and ctl[-1]["status"]=="PAUSE":
+            sys.exit("Paused. Use chl-resume.")
+        if "hold" in j:
+            print(k,result(k))
+            sys.exit(2)
+        if any(result(dep)!="PASS" for dep in j["requires"]):
+            sys.exit("Dependencies pending for " + k)
+        if result(k)=="PASS" and cmd!="verify":
+            print(k,"unchanged, verified checkpoint")
+            continue
+        if j.get("large") and not storage():
+            sys.exit("Storage hold")
+        fp = signature(j)
+        logfile = logs/(str(time.time_ns())+"-"+k+".log")
+        save(k,"RUNNING",log=str(logfile),fingerprint=fp,job=j)
+        with logfile.open("xb") as out:
+            try:
+                rc = subprocess.run(j["argv"],cwd=j["cwd"],env=cfg["env"],stdin=subprocess.DEVNULL,
+                                    stdout=out,stderr=subprocess.STDOUT,pass_fds=(lock.fileno(),)).returncode
+                if rc==0 and fp!=signature(j):
+                    out.write(b"Inputs changed during verification\n")
+                    rc=75
+            except (ValueError,OSError) as exc:
+                out.write(str(exc).encode())
+                rc=1
+            out.flush()
+            os.fsync(out.fileno())
+        save(k,"FAIL" if rc else "PASS",log=str(logfile),fingerprint=fp,code=rc,
+             sha256=hashlib.sha256(logfile.read_bytes()).hexdigest(),job=j)
+        last[k]=[e for e in events() if e["task"]==k][-1]
+        print(k,rc,logfile)
+        if rc:
+            sys.exit(rc)
+elif cmd=="storage":
+    sys.exit(0 if storage() else 2)
+elif cmd=="paths":
+    print(json.dumps(cfg["paths"],indent=2))
+elif cmd=="logs":
+    for row in events():
+        if "log" in row and (not args or row["task"] in args):
+            print(row["utc"],row["status"],row["log"])
+elif cmd in ("queue","status","next","handoff"):
+    if cmd=="handoff":
+        print((repo/"HANDOFF.md").read_text())
+    print("worker", "busy" if running else "idle",last.get("_control",{}).get("status",""))
+    for k,j in jobs.items():
+        status=result(k)
+        if cmd=="next" and status=="PASS":
+            continue
+        print(k,status,j["description"],"requires",",".join(j["requires"]) or "-")
+        if cmd=="next":
+            break
+else:
+    sys.exit("Unknown action")

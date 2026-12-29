@@ -1,0 +1,67 @@
+## CHL DEVELOPMENT
+## Recipe License: GPL-3.0
+## Maintainer: Corbett Knowles
+## Project: Corbett Hardened Linux (CHL)
+## Project URL: https://github.com/corbettknowles/corbett-s-hardened-linux.git
+## Upstream: Wayland Project
+## Upstream URL: https://gitlab.freedesktop.org/wayland/wayland.git
+
+pkgname=wayland
+pkgver=1.26.0
+pkgrel=1
+
+pkgdesc="Wayland display server protocol and client/server libraries"
+arch=('x86_64')
+url="https://wayland.freedesktop.org/"
+license=('MIT')
+
+depends=(
+    'glibc'
+    'libffi'
+    'expat'
+    'libxml2'
+    'default-cursors'
+)
+
+makedepends=(
+    'git'
+    'meson'
+    'ninja'
+    'pkgconf'
+    'doxygen'
+    'graphviz'
+    'xmlto'
+    'docbook-xsl'
+)
+
+source=(
+    "git+https://gitlab.freedesktop.org/wayland/wayland.git#tag=${pkgver}"
+)
+
+sha256sums=('SKIP')
+
+build() {
+    arch-meson "${srcdir}/wayland" "${srcdir}/build" \
+        --wrap-mode=nodownload \
+        -Ddocumentation=true \
+        -Dtests=true \
+        -Dlibraries=true \
+        -Dscanner=true \
+        -Ddtd_validation=true
+
+    meson compile -C "${srcdir}/build"
+}
+
+check() {
+    meson test -C "${srcdir}/build" \
+        --print-errorlogs
+}
+
+package() {
+    meson install -C "${srcdir}/build" \
+        --destdir "${pkgdir}" \
+        --no-rebuild
+
+    install -Dm644 "${srcdir}/wayland/COPYING" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/COPYING"
+}

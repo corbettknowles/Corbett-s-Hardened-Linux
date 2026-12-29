@@ -1,0 +1,14 @@
+pkgname=chl-xfce-defaults
+pkgver=1.10
+pkgrel=1.1
+pkgdesc='CHL shared XFCE session and accessibility defaults'
+arch=('any')
+license=('LicenseRef-CHL-Review')
+depends=('xfce4-panel' 'xfce4-session' 'xfce4-settings' 'libxfce4ui' 'xfconf' 'xfwm4' 'xfdesktop' 'xfce4-appfinder' 'xfce4-power-manager' 'xfce4-notifyd' 'xfce4-pulseaudio-plugin' 'garcon' 'dolphin' 'konsole' 'firefox' 'chromium' 'polkit-gnome' 'polkit' 'upower' 'bash' 'coreutils' 'gawk' 'grep' 'procps-ng' 'systemd' 'xorg-xrandr' 'glib2' 'gsettings-desktop-schemas' 'dconf' 'at-spi2-core' 'magnus' 'orca' 'speech-dispatcher' 'pipewire-pulse' 'wireplumber' 'chl-desktop-theme=1.10-1.1')
+options=('!strip' '!debug' '!emptydirs')
+source=('payload.tar')
+noextract=('payload.tar')
+sha256sums=('7ef1f9bb3a5d6dddff5af8f6eb1e70bf3c8f0f212d82dc14bb1cc8b127e53faf')
+package() {
+    bsdtar -xf "$srcdir/payload.tar" -C "$pkgdir" --no-same-owner || return 1
+}

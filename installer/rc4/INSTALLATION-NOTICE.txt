@@ -1,0 +1,18 @@
+Corbett's Hardened Linux • XFCE 1.10 Alpha RC1
+Installer terms and safety acknowledgment • Draft 4 for review
+
+This alpha may fail to install, boot or authenticate. Keep an independent, tested backup. The live desktop does not require a password. You will choose credentials for the installed system.
+
+The installer repartitions the selected disk, creates an EFI partition and formats the system partition as Btrfs. All existing partitions and data on that disk may be permanently lost. Check the disk identity and capacity. This acknowledgment does not choose or erase a disk. A separate confirmation is required before erasure.
+
+By continuing I confirm that I am authorized to install on the selected device and understand the risk of losing its contents. I can cancel before confirming erasure.
+
+Privacy commitment
+CHL is a privacy- and security-focused distribution. Our commitment is that the CHL project does not collect, receive or store your personal data, tracking information or usage statistics. This installer does not request consent to telemetry. The acknowledgment and package choices are checked locally, without an acceptance record or remote registration.
+
+The installed system keeps local accounts, credential verifiers, package records and diagnostic logs on your device. These are separate from data collection by CHL. Network services and third-party applications you use may communicate with their providers. This acknowledgment does not authorize sharing your information.
+
+Third-party software and notices
+The respective authors and copyright holders retain their rights. Each component is governed by its own license. CHL signing identifies the package signer and does not imply upstream sponsorship. See the component notices and package license files for attribution and applicable terms.
+
+This acknowledgment applies only to starting this installer. It does not require accepting any additional software license, limit any right to obtain, run, study, copy, modify or redistribute software under the applicable licenses, restrict access to corresponding source, or waive any statutory rights. Declining stops this installation and does not limit use of the live environment.

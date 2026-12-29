@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+state="$HOME/.config/hardened"
+mkdir -p "$state"
+[[ ! -e "$state/desktop-1.10" ]] || exit 0
+exec >>"$state/first-login.log" 2>&1
+wall=/usr/share/backgrounds/chl/CHL-Deep-Space-Explorer.png
+test -r "$wall"
+for attempt in {1..30}; do
+    monitors=$(xrandr --query | awk '$2=="connected"{print $1}') || monitors=
+    if [[ -n "$monitors" ]] && pgrep -u "$UID" -x xfdesktop >/dev/null; then
+        systemctl --user start xfconfd.service
+        set_property() {
+            local properties
+            properties=$(xfconf-query -c "$1" -l) || return 1
+            if grep -Fx -- "$2" <<<"$properties" >/dev/null; then
+                xfconf-query -c "$1" -p "$2" -s "$3"
+            else
+                xfconf-query -c "$1" -p "$2" -n -t string -s "$3"
+            fi
+            [[ $(xfconf-query -c "$1" -p "$2") == "$3" ]]
+        }
+        if [[ ! -e "$state/wallpaper-1.10" ]]; then
+            for monitor in $monitors 0; do
+                for workspace in {0..3}; do
+                    prop="/backdrop/screen0/monitor$monitor/workspace$workspace/last-image"
+                    # A stale renderer needs a change event even if the saved path is correct.
+                    if [[ $(xfconf-query -c xfce4-desktop -p "$prop" || :) == "$wall" ]]; then
+                        xfconf-query -c xfce4-desktop -p "$prop" -s "/.$wall"
+                    fi
+                    set_property xfce4-desktop "$prop" "$wall"
+                    [[ $(xfconf-query -c xfce4-desktop -p "$prop") == "$wall" ]] || exit 1
+                done
+            done
+            date -Is >"$state/wallpaper-1.10"
+        fi
+        set_property xfce4-keyboard-shortcuts '/commands/custom/<Super><Alt>m' magnus
+        set_property xfce4-keyboard-shortcuts '/commands/custom/<Super><Alt>s' hardened-toggle-orca
+        set_property xfce4-keyboard-shortcuts '/commands/custom/<Super><Alt>a' xfce4-accessibility-settings
+        systemctl --user start dconf.service at-spi-dbus-bus.service
+        address=$(busctl --user --timeout=10s call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress)
+        [[ $address == 's "unix:'* ]] || { echo "Accessibility bus has no local address"; exit 1; }
+        if ! report=$(gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>&1) || [[ -n $report ]]; then
+            printf '%s\n' "$report" >&2
+            exit 1
+        fi
+        [[ $(gsettings get org.gnome.desktop.interface toolkit-accessibility) == true ]] || exit 1
+        date -Is >"$state/desktop-1.10"
+        exit 0
+    fi
+    sleep 1
+done
+echo "Desktop unavailable. Retrying on next login."
+exit 1

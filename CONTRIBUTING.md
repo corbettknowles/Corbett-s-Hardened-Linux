@@ -30,8 +30,8 @@ community spaces.
 
 ## Commit standards
 
-- All commits must go through the GitHub CLI (`gh`) verification flow —
-  direct unverified pushes are not accepted
+- Sign commits and verify the signature before pushing. The GitHub CLI
+  (`gh`) is optional. Git and a configured signing key are sufficient.
 - Commit messages should be clear and describe *what* changed and *why*,
   not just *that* something changed
 - Reference the relevant issue number where applicable (`Fixes #12`,

@@ -1,0 +1,14 @@
+pkgname=chl-sddm-deep-explorer
+pkgver=1.0
+pkgrel=1.1
+pkgdesc='CHL Deep Explorer Qt 6 login theme'
+arch=('any')
+license=('LicenseRef-CHL-Review')
+depends=('sddm' 'qt6-base=6.12.1-2' 'qt6-declarative=6.12.1-1' 'qt6-imageformats=6.12.1-2' 'noto-fonts' 'breeze-icons')
+options=('!strip' '!debug' '!emptydirs')
+source=('payload.tar')
+noextract=('payload.tar')
+sha256sums=('034b25e34ff373752f7f00ba9664ff7d8dee8624a9d5005d00dc442c5f403e4b')
+package() {
+    bsdtar -xf "$srcdir/payload.tar" -C "$pkgdir" --no-same-owner || return 1
+}

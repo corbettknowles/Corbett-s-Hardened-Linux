@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Network link status
+Comment=Show systemd-networkd links and operational state
+Icon=network-wired
+Exec=/usr/bin/konsole --hold -e /usr/bin/networkctl --no-pager list
+Terminal=false

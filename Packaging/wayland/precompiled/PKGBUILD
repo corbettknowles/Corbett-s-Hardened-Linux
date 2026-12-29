@@ -1,0 +1,34 @@
+
+# Maintainer: Corbett Knowles
+# Corbett's Hardened Linux (CHL)
+# Precompiled native package
+
+pkgname=wayland
+pkgver=1.26.0
+pkgrel=1.1
+
+pkgdesc="Wayland display server protocol and client/server libraries"
+arch=('x86_64')
+url='https://wayland.freedesktop.org/'
+license=('MIT')
+
+depends=(
+    'glibc'
+    'libffi'
+    'expat'
+    'libxml2'
+    'default-cursors'
+)
+
+provides=(
+    'libwayland-client.so'
+    'libwayland-server.so'
+    'libwayland-cursor.so'
+    'libwayland-egl.so'
+)
+
+options=('!strip' '!debug')
+
+package() {
+    cp -a "${startdir}/staging/." "${pkgdir}/"
+}

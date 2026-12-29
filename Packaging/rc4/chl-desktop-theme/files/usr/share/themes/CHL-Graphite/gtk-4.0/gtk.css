@@ -1,0 +1,16 @@
+@import url("../../Breeze-Dark/gtk-4.0/gtk.css");
+@define-color theme_bg_color #252A30;
+@define-color theme_fg_color #E1E6EB;
+@define-color theme_base_color #171B20;
+@define-color theme_text_color #E1E6EB;
+@define-color theme_selected_bg_color #78AFD4;
+@define-color theme_selected_fg_color #171B20;
+@define-color borders #454D56;
+window, dialog { background-color: #252A30; color: #E1E6EB; }
+headerbar { background-color: #303840; color: #E1E6EB; }
+popover contents { background-color: #292F36; color: #E1E6EB; }
+entry { background-color: #171B20; color: #E1E6EB; }
+entry:focus { outline-color: #78AFD4; }
+selection { background-color: #78AFD4; color: #171B20; }
+
+* { font-family: "Noto Sans"; font-size: 14px; }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=CHL-Graphite-Transparent
+Comment=Corbett's Hardened Linux graphite appearance
+[X-GNOME-Metatheme]
+GtkTheme=CHL-Graphite-Transparent
+IconTheme=breeze-dark
+CursorTheme=breeze_cursors
+Xfwm4Theme=CHL-Graphite

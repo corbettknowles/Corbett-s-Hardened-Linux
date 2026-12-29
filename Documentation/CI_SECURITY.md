@@ -1,8 +1,8 @@
 # CI and Release Security
 
-The workflows under `.github/workflows/` run through `ci-gate.yml`. Configure
-the `Required CI gate` status check as required on `main` after the active
-pull request has been updated to use signed commits.
+The workflow in `.github/workflows/ci-gate.yml` summarizes validation results
+for review. Its summary is informational. Keep commit signing and individual
+security checks enabled. The GitHub CLI is optional.
 
 ## Repository setup
 

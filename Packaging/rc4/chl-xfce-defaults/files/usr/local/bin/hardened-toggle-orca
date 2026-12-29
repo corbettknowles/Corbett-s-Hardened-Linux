@@ -1,0 +1,7 @@
+#!/usr/bin/bash
+set -eu
+case "$(/usr/bin/systemctl --user show -p ActiveState --value orca.service)" in
+    active|activating|reloading) exec /usr/bin/systemctl --user stop orca.service ;;
+    inactive|failed) exec /usr/bin/systemctl --user start orca.service ;;
+    *) exit 1 ;;
+esac

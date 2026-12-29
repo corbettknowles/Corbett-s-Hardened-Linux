@@ -2,7 +2,14 @@
 
 <img src="assets/banner.png" alt="Project Banner" width="100%">
 
-# Arch XFCE ISO Builder
+# Corbett's Hardened Linux XFCE 1.10 Alpha RC1
+
+This branch tracks the first official release candidate from the internal
+RC4 development series. The ISO build is blocked and installed-system
+validation is pending. See [candidate status](STATUS.md) and the
+[development handoff](HANDOFF.md) before using these sources.
+
+## Arch XFCE ISO Builder
 
 **A custom Arch Linux–based XFCE ISO build system**
 

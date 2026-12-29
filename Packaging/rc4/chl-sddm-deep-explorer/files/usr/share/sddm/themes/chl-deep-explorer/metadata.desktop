@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=CHL Deep Explorer
+Description=CHL Graphite sign-in with Deep Space Explorer artwork
+Author=Corbett Knowles
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=chl-deep-explorer
+Theme-API=2.0
+QtVersion=6

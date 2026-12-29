@@ -1,0 +1,14 @@
+pkgname=chl-desktop-theme
+pkgver=1.10
+pkgrel=1.1
+pkgdesc='CHL Graphite desktop artwork and themes'
+arch=('any')
+license=('LicenseRef-CHL-Review' 'GPL-2.0-or-later')
+depends=('gtk3' 'breeze-gtk' 'breeze-icons' 'breeze-cursors' 'noto-fonts' 'ttf-dejavu' 'ttf-liberation' 'fontconfig' 'librsvg' 'xfwm4')
+options=('!strip' '!debug' '!emptydirs')
+source=('payload.tar')
+noextract=('payload.tar')
+sha256sums=('856d3bfc2197fee5934d49f6211fa851ec54b9d69665f95e43cf09dcbacfe6f1')
+package() {
+    bsdtar -xf "$srcdir/payload.tar" -C "$pkgdir" --no-same-owner || return 1
+}

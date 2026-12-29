@@ -1,0 +1,209 @@
+@import url("../../Breeze-Dark/gtk-3.0/gtk.css");
+@define-color theme_bg_color #252A30;
+@define-color theme_fg_color #E1E6EB;
+@define-color theme_base_color #171B20;
+@define-color theme_text_color #E1E6EB;
+@define-color theme_selected_bg_color #78AFD4;
+@define-color theme_selected_fg_color #171B20;
+@define-color borders #454D56;
+window, dialog { background-color: #252A30; color: #E1E6EB; }
+headerbar, menubar, toolbar { background-image: none; background-color: #303840; color: #E1E6EB; }
+menu { background-color: #292F36; color: #E1E6EB; border: 1px solid #454D56; }
+menuitem:hover { background-color: #343B43; color: #E1E6EB; }
+entry, textview text { background-color: #171B20; color: #E1E6EB; }
+entry:focus { border-color: #78AFD4; }
+button { border-radius: 3px; }
+scrollbar slider { background-color: #59636F; border-radius: 3px; min-width: 8px; min-height: 8px; }
+scrollbar slider:hover { background-color: #78AFD4; }
+selection { background-color: #78AFD4; color: #171B20; }
+tooltip { background-color: #292F36; color: #E1E6EB; }
+
+/* ==================================================
+   Corbett's Hardened Linux
+   CHL-Graphite
+   Target: XFCE Panel 4.21.4 / GTK 3
+   ================================================== */
+
+/* 01. Theme color definitions */
+
+@define-color chl_panel_bg #252A30;
+@define-color chl_panel_fg #E1E6EB;
+@define-color chl_panel_border #454D56;
+@define-color chl_hover #343B43;
+@define-color chl_active #303840;
+@define-color chl_accent #78AFD4;
+@define-color chl_menu_bg #292F36;
+
+
+/* 02. Main panel container */
+
+.xfce4-panel.background, .xfce4-panel {
+    background-color: rgba(37, 42, 48, 0.50);
+    background-image: none;
+    color: @chl_panel_fg;
+
+    border: none;
+    border-top: 1px solid @chl_panel_border;
+    border-radius: 0;
+
+    box-shadow: none;
+
+    font-family: "Noto Sans";
+    font-size: 14px;
+}
+
+
+/* 03. Common panel buttons */
+
+.xfce4-panel button {
+    background-color: transparent;
+    background-image: none;
+
+    color: @chl_panel_fg;
+
+    border: 1px solid transparent;
+    border-radius: 3px;
+
+    box-shadow: none;
+    text-shadow: none;
+
+    padding: 4px 8px;
+    margin: 2px;
+}
+
+
+/* 04. Button hover state */
+
+.xfce4-panel button:hover {
+    background-color: @chl_hover;
+    background-image: none;
+
+    border-color: transparent;
+}
+
+
+/* 05. Pressed button state */
+
+.xfce4-panel button:active {
+    background-color: @chl_active;
+}
+
+
+/* 06. Active application indicator */
+
+.xfce4-panel .tasklist button:checked {
+    background-color: @chl_active;
+    background-image: none;
+
+    border-color: transparent;
+    box-shadow: inset 0 -2px 0 @chl_accent;
+
+    color: @chl_panel_fg;
+}
+
+
+/* 07. Application launcher */
+
+.xfce4-panel #launcher-button {
+    padding: 4px 8px;
+    border-radius: 3px;
+}
+
+
+/* 08. Applications menu button */
+
+.xfce4-panel #applicationmenu-button {
+    padding: 4px 12px;
+
+    background-color: transparent;
+    color: @chl_panel_fg;
+}
+
+.xfce4-panel #applicationmenu-button:hover {
+    background-color: @chl_hover;
+}
+
+
+/* 09. Panel separators */
+
+.xfce4-panel separator {
+    background-color: @chl_panel_border;
+
+    min-width: 1px;
+
+    margin: 8px 4px;
+}
+
+
+/* ==================================================
+   Corbett's Hardened Linux
+   CHL-Graphite System Tray
+   Target: XFCE 4.22 / GTK 3
+   ================================================== */
+
+/* 01. System tray container */
+
+.xfce4-panel #systray-9 {
+    background-color: transparent;
+    background-image: none;
+
+    border: none;
+    box-shadow: none;
+
+    padding: 2px 4px;
+}
+
+
+/* 02. System tray buttons */
+
+.xfce4-panel #systray-9 button, .xfce4-panel #sn-button {
+    background-color: transparent;
+    background-image: none;
+
+    color: #E1E6EB;
+
+    border: 1px solid transparent;
+    border-radius: 3px;
+
+    box-shadow: none;
+
+    padding: 2px;
+    margin: 1px;
+}
+
+
+/* 03. Hover state */
+
+.xfce4-panel #systray-9 button:hover {
+    background-color: #343B43;
+}
+
+
+/* 04. Active state */
+
+.xfce4-panel #systray-9 button:active,
+.xfce4-panel #systray-9 button:checked {
+    background-color: #303840;
+}
+
+
+/* 05. System tray icons */
+
+.xfce4-panel #systray-9 image {
+    color: #E1E6EB;
+    opacity: 1;
+}
+
+
+/* 06. Clock */
+
+.xfce4-panel #clock-button {
+    color: #E1E6EB;
+
+    font-family: "Noto Sans";
+    font-size: 14px;
+    font-weight: 500;
+
+    padding: 2px 10px;
+}
+.xfce4-panel label, .xfce4-panel image, .xfce4-panel button { opacity: 1; text-shadow: none; }

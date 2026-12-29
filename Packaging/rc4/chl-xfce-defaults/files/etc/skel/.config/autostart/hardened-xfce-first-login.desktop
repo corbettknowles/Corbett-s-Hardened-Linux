@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Hardened First Login
+Exec=/usr/local/bin/hardened-xfce-first-login
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+Hidden=false
