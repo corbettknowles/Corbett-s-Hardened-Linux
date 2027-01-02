@@ -1,0 +1,45 @@
+# Corbett's Hardened Linux installed-system Limine configuration
+timeout: 8
+default_entry: 1
+graphics: yes
+interface_resolution: 1920x1080
+interface_branding: Corbett's Hardened Linux
+interface_branding_colour: ff3038
+interface_help_hidden: no
+interface_help_colour: d8dde8
+interface_help_colour_bright: ff3a40
+wallpaper: boot():/EFI/BOOT/limine-bg.png
+wallpaper_style: stretched
+term_font_scale: 2x2
+term_font_spacing: 1
+term_margin: 250
+term_margin_gradient: 28
+term_background: 980b1321
+term_foreground: f4f6fb
+term_background_bright: 301018
+term_foreground_bright: ffffff
+term_palette: 10131a;d92b38;3da85b;d6a83d;4d78d8;a858c7;45a8b8;d8dde8
+term_palette_bright: 4b5262;ff3646;56d878;ffd35a;6e9cff;dc79f2;67d7e8;ffffff
+editor_enabled: no
+
+/Corbett's Hardened Linux (default)
+    comment: Start the installed graphical system
+    protocol: linux
+    path: boot():/EFI/Linux/vmlinuz-{KVER}.efi
+    module_path: boot():/EFI/Linux/initramfs-{KVER}.img.zst
+    cmdline: root=UUID={ROOT_UUID} rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on quiet splash
+
+/+Advanced options for Corbett's Hardened Linux
+    comment: Recovery and diagnostic modes
+
+    //Check for Software Updates / Recovery
+        protocol: linux
+        path: boot():/EFI/Linux/vmlinuz-{KVER}.efi
+        module_path: boot():/EFI/Linux/initramfs-{KVER}.img.zst
+        cmdline: root=UUID={ROOT_UUID} rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on systemd.unit=hardened-update.target
+
+    //Verbose diagnostic boot
+        protocol: linux
+        path: boot():/EFI/Linux/vmlinuz-{KVER}.efi
+        module_path: boot():/EFI/Linux/initramfs-{KVER}.img.zst
+        cmdline: root=UUID={ROOT_UUID} rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on loglevel=7 systemd.log_level=debug systemd.show_status=yes

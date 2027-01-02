@@ -1,0 +1,23 @@
+/* XFCE defaults to transparent labels on a dark wallpaper. Keep the
+ * signed Breeze Dark artwork and style only the desktop icon captions. */
+XfdesktopIconView.view.label,
+XfdesktopIconView.view.label:backdrop {
+    background-color: #232629;
+    background-image: none;
+    color: #f7f9fa;
+    opacity: 1;
+    text-shadow: none;
+    border-radius: 5px;
+    font-weight: 600;
+}
+XfdesktopIconView.view.label:hover,
+XfdesktopIconView.view.label:hover:backdrop {
+    background-color: #344b5e;
+    color: #ffffff;
+}
+XfdesktopIconView.view.label:selected,
+XfdesktopIconView.view.label:selected:backdrop,
+XfdesktopIconView.view.label:selected:hover {
+    background-color: #005a89;
+    color: #ffffff;
+}

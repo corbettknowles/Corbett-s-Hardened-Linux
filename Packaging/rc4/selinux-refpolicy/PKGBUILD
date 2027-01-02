@@ -1,0 +1,17 @@
+pkgname=selinux-refpolicy
+pkgver=2.20260922
+pkgrel=1.1
+pkgdesc='CHL monolithic SELinux Reference Policy for the standard policy.35 target'
+arch=('any')
+url='https://github.com/SELinuxProject/refpolicy'
+license=('GPL-2.0-only')
+depends=('libselinux=3.12' 'policycoreutils=3.12')
+backup=('etc/selinux/config' 'etc/selinux/refpolicy/seusers' 'etc/selinux/refpolicy/users/local.users' 'etc/selinux/refpolicy/booleans')
+options=('!strip' '!debug' '!lto' '!emptydirs')
+source=('refpolicy-payload.tar')
+noextract=('refpolicy-payload.tar')
+sha256sums=('b53822f0b5c063d8034431c360014b05e582a0d886a7b6885ad2ad90a88042e1')
+
+package() {
+    bsdtar --no-same-owner -xf "$srcdir/refpolicy-payload.tar" -C "$pkgdir" || return 1
+}

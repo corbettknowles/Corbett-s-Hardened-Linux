@@ -1,0 +1,17 @@
+# Repackage the maintainer's compiled CHL payload without executing target code.
+pkgname=sudo
+pkgver=1.9.17.p2
+pkgrel=6.1
+pkgdesc='CHL sudo with PAM, SELinux, Linux audit and OpenSSL 4'
+arch=('x86_64')
+url='https://www.sudo.ws/'
+license=('custom')
+depends=(glibc pam libselinux audit openssl libcrypto.so=4-64 libssl.so=4-64 zlib)
+backup=(etc/pam.d/sudo etc/pam.d/sudo-i etc/sudo.conf etc/sudo_logsrvd.conf etc/sudoers)
+options=('!strip' '!debug' '!lto' '!zipman' 'emptydirs' '!purge')
+source=('payload.tar')
+noextract=('payload.tar')
+sha256sums=('51e34752970944cdc4021956033187c22fd01c5eaf45cd85a33161988f262fbf')
+package() {
+    bsdtar -xpf "$srcdir/payload.tar" --no-same-owner -C "$pkgdir"
+}

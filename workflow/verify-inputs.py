@@ -25,6 +25,7 @@ for row in raw.decode().splitlines():
     with f.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != m[1]:
             sys.exit("Digest mismatch: " + f.name)
-if len(names) != 631 or set(x.name for x in root.iterdir()) != names | {n+".sig" for n in names} | {"SHA256SUMS"}:
+# The signed target inventory now includes Fish and Nano in every profile.
+if len(names) != 633 or set(x.name for x in root.iterdir()) != names | {n+".sig" for n in names} | {"SHA256SUMS"}:
     sys.exit("Unexpected RC4 input set")
-print("631 package SHA-256 matches and 631 detached signatures present. Signature trust requires the separate RC4 verification step.")
+print(f"{len(names)} package SHA-256 matches and {len(names)} detached signatures present. Signature trust requires the separate RC4 verification step.")

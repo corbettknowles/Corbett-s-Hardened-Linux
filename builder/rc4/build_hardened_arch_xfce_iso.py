@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+## CHL Development
+## SPX IMDENTIFER:3.0
+## Author: Corbett Knowles
+## Upstream Repo: https://corbett-s-hardened-linux.git
 """Build a UEFI-only Corbett's Hardened Linux live/install/update ISO.
 
 This script is tailored to Corbett's existing tree layout but every important
@@ -50,7 +54,6 @@ HOST_PACKAGES = [
     "curl",
     "jq",
     "strace",
-    "zsh"
 ]
 
 HOST_COMMANDS = [
@@ -68,6 +71,8 @@ HOST_COMMANDS = [
 ]
 
 LIVE_TOOLS = [
+    "bsdtar",
+    "pacman-key",
     "sgdisk",
     "partprobe",
     "mkfs.fat",
@@ -128,14 +133,16 @@ LIVE_PACKAGES = [
     *DOLPHIN_RUNTIME,
     "xfconf",
     "strace",
-    "zsh"
+    "fish",
+    "nano",
 ]
 
 LIVE_PACKAGE_BINARIES = {
     **DOLPHIN_RUNTIME,
     "xfconf": ["usr/bin/xfconf-query"],
     "strace": ["usr/bin/strace"],
-    "zsh": ["usr/bin/zsh"],
+    "fish": ["usr/bin/fish"],
+    "nano": ["usr/bin/nano"],
 }
 
 REQUIRED_KERNEL_CONFIG = {
@@ -186,6 +193,7 @@ def original_user_home() -> Path:
     return Path.home()
 
 
+# === Process execution and build path safety ===
 def run(
     cmd: Sequence[str | os.PathLike[str]],
     *,
@@ -473,11 +481,16 @@ _NATIVE_PIN = os.environ.get("CHL_TARGET_MANIFEST_SHA256", "")
 _NATIVE_QT = b"CHL_NATIVE_TARGET_VERIFIED_V1"
 
 
+# === Offline Qt verification and distribution requirements ===
 def _check_qt_abi(binary: Path, root: Path) -> None:
     """Compare versioned Qt imports offline. Never run the target or its loader."""
     if (not binary.is_file() or binary.is_symlink() or _NATIVE_QT not in binary.read_bytes()
             or b"SDDM remains the recommended default" not in binary.read_bytes()
-            or b"--accept-installation-risk=" not in binary.read_bytes()):
+            # Older launchers hide the optional shell even with a new backend.
+            or b"Open MPI and Zsh are optional." not in binary.read_bytes()
+            or b"--accept-installation-risk=" not in binary.read_bytes()
+            or b"CHL_STEP " not in binary.read_bytes()
+            or b"/usr/local/sbin/hardened-install" not in binary.read_bytes()):
         raise BuildError(f"Missing or stale native Qt installer: {binary}")
 
     def symbols(path, imports):
@@ -519,6 +532,32 @@ def _check_distribution(root):
     def failed(error):
         raise error
 
+    # update-mime-database emits passive descriptions even without a handler.
+    # This exception is deliberately tied to the exact signed provider and output.
+    import hashlib
+    descriptions = {
+        "usr/share/mime/application/vnd.flatpak.xml": "4aad98c57cb6557aa5d1fe83dacf817ac3bf2b470a1768d695a9fb08eebacccc",
+        "usr/share/mime/application/vnd.flatpak.ref.xml": "2ddca95aa7354f76711da105b4a0d0b1eed6287519d1ada74b81b77b77c5782a",
+        "usr/share/mime/application/vnd.flatpak.repo.xml": "a5763ff21d133522b2757259081000beb5f46babce1bdb81a363cd23a76b24b1",
+    }
+    def verify_description(key, digest):
+        item = root / key
+        st = item.lstat()
+        if (item.resolve() != item or not stat.S_ISREG(st.st_mode)
+                or (st.st_uid, st.st_gid, st.st_nlink, stat.S_IMODE(st.st_mode)) != (0, 0, 1, 0o644)
+                or hashlib.sha256(item.read_bytes()).hexdigest() != digest):
+            raise ValueError(f"Unverified MIME data: {key}")
+
+    if any(os.path.lexists(root / key) for key in descriptions):
+        provider = "usr/share/mime/packages/freedesktop.org.xml"
+        owners, versions = _rc4_index(root)
+        if (versions.get("shared-mime-info") != "2.5.1-2" or owners.get(provider) != "shared-mime-info"
+                or any(key in owners for key in descriptions)):
+            raise ValueError("Unexpected Flatpak MIME data provider")
+        verify_description(provider, "fca2775a037ee19846281cdcbaa36792467d526a060398d1a02e0186b503ea0d")
+        for key, digest in descriptions.items():
+            verify_description(key, digest)
+
     for base in ("etc", "usr", "opt", "var/lib", "var/cache/pacman/pkg", "home", "root"):
         start = root / base
         if start.resolve() != start:
@@ -540,6 +579,9 @@ def _check_distribution(root):
                     dirs[:] = [d for d in dirs if d in ("applications", "flatpak")]
             for name in dirs + files:
                 key = rel + "/" + name
+                if key in descriptions:
+                    verify_description(key, descriptions[key])
+                    continue
                 _reject_integration(name, key)
                 path = parent / name
                 if path.is_symlink():
@@ -1182,7 +1224,7 @@ _RC4_BOOT_INPUTS = {
 _RC4_COMMON_VERSIONS.update({name: item[0] for name, item in _RC4_BOOT_INPUTS.items()})
 _RC4_CATALOG.update(_RC4_BOOT_INPUTS)
 _RC4_DESKTOP = _RC4_KDE | _RC4_XFCE | frozenset(_RC4_COMMON_VERSIONS)
-_RC4_FIXED = _RC4_DESKTOP | frozenset('archlinux-keyring audit btrfs-progs chl-mor-guard chl-systemd-user-pam dbus dbus-broker dbus-broker-units dbus-units espeak-ng gnupg gpgme libpipewire libselinux libsemanage libsepol libwireplumber linux-chl-xfce magnus orca pacman pam pambase pipewire pipewire-alsa pipewire-audio pipewire-jack policycoreutils python sddm selinux-refpolicy speech-dispatcher sudo systemd systemd-libs systemd-sysvcompat'.split())
+_RC4_FIXED = _RC4_DESKTOP | frozenset('fish nano archlinux-keyring audit btrfs-progs chl-mor-guard chl-systemd-user-pam dbus dbus-broker dbus-broker-units dbus-units espeak-ng gnupg gpgme libpipewire libselinux libsemanage libsepol libwireplumber linux-chl-xfce magnus orca pacman pam pambase pipewire pipewire-alsa pipewire-audio pipewire-jack policycoreutils python sddm selinux-refpolicy speech-dispatcher sudo systemd systemd-libs systemd-sysvcompat'.split())
 # Pacman's versioned constraints still apply even if an older SONAME matches.
 _RC4_KF_EXTRA = frozenset("breeze-icons karchive kdoctools kglobalaccel kirigami knotifyconfig kpackage kwallet syndication syntax-highlighting".split())
 _RC4_KF = (_RC4_KDE - {"dolphin", "konsole"}) | _RC4_KF_EXTRA
@@ -1208,6 +1250,56 @@ _RC4_GDM_PAM = {'etc/pam.d/gdm-autologin': '0fda57710eb0b31d7206c08f0544af19b88c
     'etc/pam.d/gdm-password': 'c051aa2f23a5eb307413464c87f79db9fc1310d4e52bbf3784342e0da4adf9b7',
     'etc/pam.d/gdm-smartcard': '19fb9afddd084000f866e7234ed3c9ccfb7808f69ad2e88037a3d7a78cc9a01a'}
 _RC4_FC = "etc/selinux/refpolicy/contexts/files/file_contexts"
+_RC4_POLICY = "etc/selinux/refpolicy/policy/policy.35"
+# December RC3 output. The source date in pkgver and the policy format
+# number cannot identify this build. Pin the signed archive AND its contents.
+_RC4_POLICY_PINS = {
+    _RC4_POLICY: "f0ec288c2c20dd948729b6b9eaffb7e482d8ec7c8eb745c99d8544ca02924b34",
+    _RC4_FC: "0d78a8836bdb5a5f4bf80063acc92c3bf1f3ff4290d27f1bc48f1b22eee59d64",
+    _RC4_FC + ".homedirs": "c0b860770986ad9aec4db5cc31f396c828f6b436e3b8366e2a61371b25400c2c",
+    _RC4_FC + ".subs_dist": "1d1f6fab65832ab76056ae0b22d6bf99a622e3c9bd7a88327d2612c24cd27cbd",
+}
+_CHL_SIGNER = "0E5194BE7FA32170FF43B481DE49BCEA33F64DB6"
+_CHL_ARCH = {"selinux-refpolicy": "any", "sudo": "x86_64", "nano": "x86_64"}
+
+
+def _rc4_policy_tree(root):
+    """Check the actual bytes on live media and in the installed target."""
+    import hashlib
+    for key, expected in _RC4_POLICY_PINS.items():
+        path = root / key
+        if (path.resolve(strict=True) != path or not path.is_file()
+                or hashlib.sha256(path.read_bytes()).hexdigest() != expected):
+            raise ValueError(f"Unreviewed CHL SELinux content: {key}")
+    # A second policy file can be selected by the loader even if .35 matches.
+    compiled = root / _RC4_POLICY
+    if set(compiled.parent.iterdir()) != {compiled}:
+        raise ValueError("Unexpected additional SELinux policy")
+
+
+def _rc4_chl_identity(name, filename, status):
+    """Require the CHL signing identity in addition to gpgv success."""
+    if name not in _CHL_ARCH:
+        return
+    version = _RC4_LOCK[name][0]
+    signers = [line.split()[-1] for line in status.splitlines()
+               if line.startswith(b"[GNUPG:] VALIDSIG ")]
+    if (filename != f"{name}-{version}-{_CHL_ARCH[name]}.pkg.tar.zst"
+            or signers != [_CHL_SIGNER.encode("ascii")]):
+        raise BuildError(f"Unexpected CHL archive name or signer: {name}")
+
+
+def _rc4_policy_member(name, key, attrs):
+    # No second package may furnish a policy, a mapping or a context override.
+    if (key == "etc/selinux/config" or key.startswith("etc/selinux/refpolicy/")
+            or (key.startswith("etc/selinux/") and "/policy/" in key)):
+        if name != "selinux-refpolicy":
+            raise BuildError(f"Unexpected SELinux provider: {name} for {key}")
+    if key in _RC4_POLICY_PINS and (attrs.get("type") != "file"
+            or attrs.get("sha256digest") != _RC4_POLICY_PINS[key]):
+        raise BuildError(f"CHL policy package content mismatch: {key}")
+    if "/policy/" in key and key.startswith("etc/selinux/") and key != _RC4_POLICY:
+        raise BuildError(f"Unexpected compiled policy: {key}")
 
 
 def _rc4_gdm_profile(inventory, owners):
@@ -1240,7 +1332,8 @@ def _rc4_gdm_profile(inventory, owners):
     return optional
 
 
-def _rc4_prepare_transaction(root, packages, expected):
+# === Signed package selection and ALPM checks ===
+def _rc4_prepare_transaction(root, packages, expected, gpgdir):
     """ALPM 16 on x86_64. Prepare only. Never commit or use a sync database."""
     import ctypes as c
     import os
@@ -1279,7 +1372,7 @@ def _rc4_prepare_transaction(root, packages, expected):
             raise ValueError(action + " — " + message(code).decode())
     opened = False
     try:
-        require(fn("option_set_gpgdir", integer, ptr, string)(handle, b"/etc/pacman.d/gnupg"), "Keyring")
+        require(fn("option_set_gpgdir", integer, ptr, string)(handle, os.fsencode(gpgdir)), "Keyring")
         require(fn("option_add_architecture", integer, ptr, string)(handle, b"x86_64"), "Architecture")
         require(fn("trans_init", integer, ptr, integer)(handle, 0), "Transaction")
         opened = True
@@ -1346,9 +1439,10 @@ def _rc4_select(profile, available, archives, protected, forbidden):
     # All other packages, including every service and dependency, are immutable.
     options = ({"kcolorchooser"}, {"pyside6", "shiboken6"})
     mpi = set(('hwloc', 'libfabric', 'openmpi', 'openpmix', 'openucx', 'prrte'))
-    if profile not in ("11", "10", "01", "00", "11m", "10m", "01m", "00m"):
+    # Keep existing profile IDs. Only an explicit trailing z may add Zsh.
+    if profile.removesuffix("z") not in ("11", "10", "01", "00", "11m", "10m", "01m", "00m"):
         raise ValueError("Unknown selection. Use a reviewed XFCE profile.")
-    selectable = set.union(*options) | mpi
+    selectable = set.union(*options) | mpi | {"zsh"}
     if selectable & set(protected):
         raise ValueError("Protected component in customization")
     if set(available) != set(archives) or len(set(archives.values())) != len(archives):
@@ -1359,7 +1453,9 @@ def _rc4_select(profile, available, archives, protected, forbidden):
             any(n.startswith(("flatpak-", "chl-private", "chl-diagnostic")) for n in available)):
         raise ValueError("Incompatible package in the XFCE transaction")
     skip = set().union(*(names for enabled, names in zip(profile, options) if enabled == "0"))
-    if not profile.endswith("m"):
+    if not profile.endswith("z"):
+        skip.add("zsh")
+    if not profile.removesuffix("z").endswith("m"):
         skip.update(mpi)
     return {n: v for n, v in available.items() if n not in skip}
 
@@ -1375,7 +1471,8 @@ def _rc4_menu(files, expected):
     archives = _rc4_profiles(files)
     versions = dict(line.split() for line in expected.splitlines())
     reasons = {}
-    for profile in ("11", "10", "01", "00", "11m", "10m", "01m", "00m"):
+    profiles = ("11", "10", "01", "00", "11m", "10m", "01m", "00m")
+    for profile in (*profiles, *(code + "z" for code in profiles)):
         chosen = _rc4_select(profile, versions, archives, _RC4_FIXED, _RC4_DENY)
         names = {archives[n] for n in chosen}
         subset = [files[0]]
@@ -1423,6 +1520,8 @@ def _rc4_desktop_files(root, owners, versions, expected, live=False):
     from pathlib import Path
     import hashlib, os
     root = Path(root)
+    if live:
+        _rc4_user_desktop(root / "home/hardened")
     for path, owner in expected.items():
         if owners.get(path) != owner or not (root / path).is_file():
             raise ValueError(f"Missing desktop provider {owner} for /{path}")
@@ -1432,7 +1531,8 @@ def _rc4_desktop_files(root, owners, versions, expected, live=False):
             raise ValueError("Desktop defaults changed " + key)
         if live and key.startswith("etc/skel/.config/"):
             user = root / "home/hardened" / key.removeprefix("etc/skel/")
-            if user.resolve() != user or not user.is_file() or hashlib.sha256(user.read_bytes()).hexdigest() != digest:
+            user_pin = _USER_XML_SHA256 if key == _DESKTOP_XML else digest
+            if user.resolve() != user or not user.is_file() or hashlib.sha256(user.read_bytes()).hexdigest() != user_pin:
                 raise ValueError("Live defaults differ " + key)
     for name, version in _RC4_COMMON_VERSIONS.items():
         if versions.get(name) != version:
@@ -1504,6 +1604,7 @@ def _rc4_gdm_config(root, pins, create=False):
 
 
 
+# === PAM transaction protection and target policy ===
 def _rc4_pam_guard(root, create=False):
     """Apply only after initial provisioning. Never read or write host config."""
     from pathlib import Path
@@ -1522,8 +1623,17 @@ def _rc4_pam_guard(root, create=False):
     text = conf.read_bytes().decode()
     if len(re.findall(r"(?m)^[ \t]*\[options\][ \t]*$", text)) != 1:
         raise ValueError("Expected one Pacman options section")
-    if re.search(r"(?m)^\s*HookDir\s*=", text):
-        raise ValueError("Review non-default ALPM hook directories")
+    # The native pacman package spells out the same default the live image omits.
+    in_options = seen_hookdir = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("["):
+            in_options = line == "[options]"
+        if re.match(r"(?i)HookDir\b", line):
+            if (not in_options or seen_hookdir or
+                    not re.fullmatch(r"HookDir[ \t]*=[ \t]*/etc/pacman\.d/hooks/?", line)):
+                raise ValueError("Review non-default ALPM hook directories")
+            seen_hookdir = True
     if re.search(r"(?m)^\s*IgnorePkg\s*=.*!", text):
         raise ValueError("Review negated Pacman ignore patterns")
     options = "IgnorePkg = pam pambase lib32-pam pam-* pambase-* chl-systemd-user-pam\nNoUpgrade = etc/pacman.conf etc/pacman.d/hooks/00-chl-protect-pam.hook\n"
@@ -1738,11 +1848,135 @@ def _rc4_mtree(data):
             yield rel, attrs
 
 
+
+def _rc1_generated(root, owners, live):
+    import os, hashlib, stat
+    from pathlib import Path
+    cache = {'usr/lib/gconv/gconv-modules.cache': '0fde9bfd93c2ac83b23f0ab2e89f438be92f3c368247410eff58ccc847d7a783',
+ 'usr/lib/gio/modules/giomodule.cache': '39a4b4f8d2c2782643f577d68c811f74a0815f0c7ec23145db18139331fd41c2',
+ 'usr/lib/gtk-3.0/3.0.0/immodules.cache': 'e761cdc59d552b056eae8f5764f21d9460b6d2edf0ee29d872c00c968297ecc4',
+ 'usr/lib/modules/7.1.2-corbett-hardened-7.1.2-xfce/modules.builtin.bin': '08ea9681459adeb1fdd1bc3faf5a0b8eb04ea4a24d0a79985922ec8b20d48ec0',
+ 'usr/share/applications/intent.cache': '7e33c6f043c0f81e1d684e121ffefed633d8b292d12d18f28f2ae5e3c7482961'}
+    # Reproduced from the signed glibc locale hook and the two distinct
+    # hardware database input sets. Do not accept arbitrary hook output.
+    cache["usr/lib/locale/locale-archive"] = "7bf2da63b17127e5976936957419603a8b057f606dcf56de1e81e9256ad06a32"
+    hw = "usr/lib/udev/hwdb.bin"
+    cache[hw] = ("55c70b9538ed458dec0920bfa80e69e7eb25b64f23a54fc89a500aa3afded637" if live else
+                 "e1db4fcedc9e33fca2dffa6e578d124012d4de0c3971f03fedf951ab926d068e")
+    generated = set()
+    def digest(path, mode=0o644):
+        meta = path.lstat()
+        if (path.resolve() != path or not stat.S_ISREG(meta.st_mode) or
+                (meta.st_uid, meta.st_gid, meta.st_nlink, stat.S_IMODE(meta.st_mode)) != (0, 0, 1, mode)):
+            raise ValueError(f"Unsafe cache metadata: {path}")
+        return hashlib.sha256(path.read_bytes()).digest()
+    for key, pin in cache.items():
+        path = root / key
+        if os.path.lexists(path):
+            if key in owners or digest(path, 0o444 if key == hw else 0o644).hex() != pin:
+                raise ValueError(f"Unexpected generated cache: {key}")
+            generated.add(key)
+    # ldconfig derives the SONAME alias from a package-owned symlink.
+    # Verify both hops, the actual ELF, owners and full version-specific bytes.
+    alias = "usr/lib/libvsscript.so"
+    middle = "usr/lib/libvapoursynth-script.so.0"
+    target = "usr/lib/python3.14/site-packages/vapoursynth/libvsscript.so"
+    if os.path.lexists(root / alias):
+        expected = ("3a17cb8ce878ca5a7317a2f306637020f830d5b3b54e2c97122706a23f4ed95b" if live else
+                    "d99f1bb84b427a743040aaaa63b0b955cb548fe439f147e5aae982b2f9b7bd69")
+        if (alias in owners or owners.get(middle) != "vapoursynth" or owners.get(target) != "vapoursynth"
+                or digest(root / target, 0o755).hex() != expected):
+            raise ValueError("Unverified VapourSynth alias provider")
+        for key, link in ((alias, "libvapoursynth-script.so.0"), (middle, target[8:])):
+            path = root / key
+            meta = path.lstat()
+            if (path.parent.resolve() != path.parent or not stat.S_ISLNK(meta.st_mode)
+                    or (meta.st_uid, meta.st_gid, meta.st_nlink) != (0, 0, 1) or os.readlink(path) != link):
+                raise ValueError("Unexpected VapourSynth alias: " + key)
+        generated.add(alias)
+    # Bind derived MIME files to both the signed provider XML and the full
+    # independently regenerated output. Live includes gcr, target does not.
+    base = root / "usr/share/mime"
+    if base.resolve() != base or not base.is_dir():
+        raise ValueError("Missing or redirected MIME database")
+    providers = {"freedesktop.org.xml": "shared-mime-info", "io.systemd.xml": "systemd",
+                 "kde6.xml": "kcoreaddons", "vapoursynth.xml": "vapoursynth"}
+    if live:
+        providers["gcr-crypto-types.xml"] = "gcr"
+    tree = hashlib.sha256()
+    def fail(error):
+        raise error
+    names = []
+    for folder, dirs, files in os.walk(base, onerror=fail):
+        if any((Path(folder) / name).is_symlink() for name in dirs):
+            raise ValueError("Redirected MIME directory")
+        names.extend(str((Path(folder) / name).relative_to(base)) for name in files)
+    for name in sorted(names):
+        key = "usr/share/mime/" + name
+        if name.startswith("packages/"):
+            if not owners.get(key) or owners[key] != providers.get(name[9:]):
+                raise ValueError("Unverified MIME source " + key)
+        else:
+            if key in owners:
+                raise ValueError("MIME cache shadows " + key)
+            generated.add(key)
+        tree.update(name.encode() + bytes(1) + digest(base/name))
+    expected = ("4e751fc0eda71b0b3779cbcdf98cc48069ac3dddbfc5e97a0a734046346303f4" if live else
+                "ad1f55c85fbd901bee7568701c20b37b0e87435767cb2c3f5e3b3af326f43aff")
+    if tree.hexdigest() != expected:
+        raise ValueError("MIME sources or generated outputs differ from the verified profile")
+    return generated
+
+
+def _rc1_metadata(root, versions, owners, live):
+    """Additional post-transaction constraints. Do not change files here."""
+    import hashlib, os, stat
+    expected = {}
+    if live:
+        restricted = {'usr/bin/chage': ('shadow', '4.19.4.arch1-1', 'b5273fc51013b0871876ec0e1e8307212394ef39f943badd204671d704125478', 493),
+ 'usr/bin/expiry': ('shadow', '4.19.4.arch1-1', 'd40f2974d5759b178fa57670512137e87561629111fadb622d58bb7bcb152bec', 493),
+ 'usr/bin/fusermount3': ('fuse3', '3.18.2-1', 'a5d1d1e9eac4012cf1567c34a256d28913afa75d0f1f48c628d2ec162067865a', 493),
+ 'usr/bin/ksu': ('krb5', '1.22.2-1', '6b32974a8807273ff6fc09999a3065d202e82ec058cd9b06a1e274f205975c4a', 493),
+ 'usr/bin/sg': ('shadow', '4.19.4.arch1-1', 'c8400a2eb496f58c82fc02153daef40bd5584f2012e1d1f561591a9ce582448d', 493),
+ 'usr/lib/ssh/ssh-keysign': ('openssh', '10.4p1-2', '7351a87134d8ad92536fb7b4ac29a2ffdb480a850242770bb4a5844de17eda9c', 457)}
+        for key, (owner, version, digest, mode) in restricted.items():
+            if owners.get(key) != owner or versions.get(owner) != version:
+                raise ValueError("Unapproved restricted utility version " + key)
+            expected[key] = (mode, 0, 0, digest)
+    # libutempter has a signed post-install tmpfiles transition. Require both
+    # exact package ownership and the target group's actual numeric identity.
+    rule = "usr/lib/tmpfiles.d/libutempter.conf"
+    key = "usr/lib/utempter/utempter"
+    group = root / "etc/group"
+    if (versions.get("libutempter") != "1.2.3-1" or
+            owners.get(rule) != "libutempter" or owners.get(key) != "libutempter" or
+            group.resolve() != group or not group.is_file() or
+            any(os.path.lexists(root/d/"libutempter.conf") for d in ("etc/tmpfiles.d", "run/tmpfiles.d"))):
+        raise ValueError("Unverified libutempter package or tmpfiles override")
+    gids = [line.split(":")[2] for line in group.read_text().splitlines() if line.startswith("utmp:")]
+    if len(gids) != 1 or not gids[0].isdecimal() or not 0 < int(gids[0]) < 1000:
+        raise ValueError("Invalid utmp group")
+    expected[rule] = (0o644, 0, 0, "8fc708052bab79f707bacaa66fa1529808bc7e72316faf4038ad9c763ec7e80d")
+    expected[key] = (0o2755, 0, int(gids[0]), "9150f9ffa80de194fad581239c4a020577fde45907e22a2e82693d71e66b99fa")
+    for rel, (mode, uid, gid, digest) in expected.items():
+        path = root / rel
+        meta = path.lstat()
+        if (path.resolve() != path or not stat.S_ISREG(meta.st_mode)
+                or (stat.S_IMODE(meta.st_mode), meta.st_uid, meta.st_gid, meta.st_nlink) != (mode, uid, gid, 1)
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest or
+                any(k in os.listxattr(path) for k in ("security.capability", "system.posix_acl_access"))):
+            raise ValueError("Unexpected effective privilege or payload " + rel)
+    return expected
+
+
 def _rc4_gate(root, desktop, denied, live=False):
     import os, gzip, hashlib, re, stat
     from pathlib import Path
     root = Path(root)
     owners, versions = _rc4_index(root)
+    _rc4_policy_tree(root)
+    if any(owners.get(key) != "selinux-refpolicy" for key in _RC4_POLICY_PINS):
+        raise ValueError("Unexpected installed SELinux policy provider")
     problems = []
     if "gdm" in denied and any(os.path.lexists(root/k) for k in (
             "usr/bin/gdm", "usr/lib/systemd/system/gdm.service", "usr/lib/libgdm.so.1")):
@@ -1753,10 +1987,16 @@ def _rc4_gate(root, desktop, denied, live=False):
     if set(versions) & set(denied) or set(desktop) - set(versions):
         raise ValueError(f"Forbidden {set(versions) & set(denied)} or missing {set(desktop) - set(versions)}")
     for key, package in {"usr/bin/dolphin": "dolphin", "usr/bin/konsole": "konsole",
+                         "usr/bin/fish": "fish", "usr/bin/nano": "nano",
                          "usr/share/applications/org.kde.dolphin.desktop": "dolphin",
                          "usr/bin/false": "coreutils", "etc/pacman.conf": "pacman"}.items():
         if owners.get(key) != package or not (root / key).is_file():
             problems.append(f"{key} requires {package}")
+    if (("chl-live-helpers" in versions) != live or
+            (live and versions["chl-live-helpers"] != "1.10-1.1")):
+        raise ValueError("Invalid live helper scope")
+    caches = _rc1_generated(root, owners, live)
+    policy = _rc1_metadata(root, versions, owners, live)
     # Only these live-only installer assets are generated outside packages.
     generated = {
                  "usr/share/plymouth/themes/hardened-arch/boot_logo2.png",
@@ -1788,7 +2028,7 @@ def _rc4_gate(root, desktop, denied, live=False):
             for name in files + [d for d in dirs if (Path(parent) / d).is_symlink()]:
                 path = Path(parent) / name
                 rel = str(path.relative_to(root))
-                if rel in owners:
+                if rel in owners or rel in caches:
                     continue
                 if live and (rel in generated or rel.startswith("usr/share/chl-target/")
                              or (rel == "etc/pam.d/sddm-autologin" and not path.is_symlink()
@@ -1812,22 +2052,28 @@ def _rc4_gate(root, desktop, denied, live=False):
             if live and rel == "usr/lib/os-release" and pkg == "filesystem":
                 continue  # generated CHL release branding, owner remains filesystem
             if not (rel.startswith(("usr/bin/", "usr/lib/", "usr/lib32/", "usr/include/", "usr/libexec/"))
-                    or pkg in ('chl-desktop-theme', 'chl-sddm-deep-explorer', 'chl-xfce-defaults') or rel in _RC4_DESKTOP_OWNERS
+                    or pkg in ('chl-live-helpers', 'chl-desktop-theme', 'chl-sddm-deep-explorer', 'chl-xfce-defaults') or rel in _RC4_DESKTOP_OWNERS
                     or pkg in desktop and rel.startswith("usr/")):
                 continue
             path = root / rel
             valid = owners.get(rel) == pkg and path.parent.resolve() == path.parent
             if "link" in attrs:
-                valid = valid and path.is_symlink() and os.readlink(path) == attrs["link"]
+                valid = (valid and path.is_symlink() and os.readlink(path) == attrs["link"]
+                         and path.lstat().st_uid == int(attrs["uid"]) and path.lstat().st_gid == int(attrs["gid"]))
             else:
                 valid = valid and not path.is_symlink() and path.is_file()
                 if valid:
                     with path.open("rb") as stream:
                         valid = hashlib.file_digest(stream, "sha256").hexdigest() == attrs.get("sha256digest")
                     mode = stat.S_IMODE(path.stat().st_mode)
-                    valid = (valid and mode == int(attrs["mode"], 8)
-                             and path.stat().st_uid == int(attrs["uid"])
-                             and path.stat().st_gid == int(attrs["gid"]))
+                    goal = (int(attrs["mode"], 8), int(attrs["uid"]), int(attrs["gid"]))
+                    if rel in policy:
+                        required = (0o2711 if rel == "usr/lib/utempter/utempter" else
+                                    0o644 if rel == "usr/lib/tmpfiles.d/libutempter.conf" else policy[rel][0] | 0o4000)
+                        if goal != (required, 0, 0) or attrs.get("sha256digest") != policy[rel][3]:
+                            raise ValueError("Unexpected package metadata for " + rel)
+                        goal = policy[rel][:3]
+                    valid = valid and (mode, path.stat().st_uid, path.stat().st_gid) == goal
             if not valid:
                 problems.append(f"{pkg} payload mismatch {rel}")
     if problems:
@@ -1893,17 +2139,225 @@ def _rc4_stock_xinit(root, key, owner, attrs):
             == _RC4_XINIT_SHA)
 
 
+
+# Live only. Never add these inputs to the installed-target bundle.
+_RC1_LIVE_PINS = {'appstream': ['1.1.3-1',
+               'appstream-1.1.3-1-x86_64.pkg.tar.zst',
+               '0c0a9f079fc5c449ae0fe01ff61567f33a591606cf3cb39e7030f9d15a6128b9'],
+ 'chl-live-helpers': ['1.10-1.1',
+                      'chl-live-helpers-1.10-1.1-any.pkg.tar.zst',
+                      '171a805117cf5fdadd3c7a1aa402e7270e57d284efae211cffbf9ca804ef7b52'],
+ 'compiler-rt': ['22.1.8-1',
+                 'compiler-rt-22.1.8-1-x86_64.pkg.tar.zst',
+                 'e7531589d13fcbacf3fe4a64624b2a62081f2532b690e77bbf88fbe0a5d1b75e'],
+ 'gcc': ['16.1.1+r346+g4e03491b401d-4',
+         'gcc-16.1.1+r346+g4e03491b401d-4-x86_64.pkg.tar.zst',
+         '346a52cc965b67f362d5b6701ec339eb43df8e68f8167a491a30847d15545a48'],
+ 'libdrm': ['2.4.134-1',
+            'libdrm-2.4.134-1-x86_64.pkg.tar.zst',
+            '29d101f13d219d01ee4aae25e8f84026e0740d747d56c37ea5573c4618e7df04'],
+ 'libevdev': ['1.13.6-1',
+              'libevdev-1.13.6-1-x86_64.pkg.tar.zst',
+              '47508ec2c1ca6bc21f692937d500d7f4b72b117d2bf15d7fe59adc6af4a98c2f'],
+ 'libfontenc': ['1.1.9-1',
+                'libfontenc-1.1.9-1-x86_64.pkg.tar.zst',
+                'd81a0725b82dd5e89cfd5e65b6502a281cac62c413e1170dc7c571a5f44c42f6'],
+ 'libice': ['1.1.2-1',
+            'libice-1.1.2-1-x86_64.pkg.tar.zst',
+            'bb613be39e5bc1707a39f895c178674bbda52f022da51612e7a10a386608e107'],
+ 'libinput': ['1.31.3-1',
+              'libinput-1.31.3-1-x86_64.pkg.tar.zst',
+              '9720a30d93827ac2856ced3ba54d64558562efef75b1331397d5fcee7287b2be'],
+ 'libpciaccess': ['0.19-1',
+                  'libpciaccess-0.19-1-x86_64.pkg.tar.zst',
+                  'ef533895e7688da61749bee185103435dbe635d9773d092fb0516e132817e39f'],
+ 'libsm': ['1.2.6-1', 'libsm-1.2.6-1-x86_64.pkg.tar.zst', 'ce334b07a9701ba6ef4d610257500f7b035dc1cdc0a658e056d293547cde0976'],
+ 'libx11': ['1.8.13-1',
+            'libx11-1.8.13-1-x86_64.pkg.tar.zst',
+            '251f58e0a9bc2cd69b8e708f239914e48e3a91cd1822220806d273be873d026f'],
+ 'libxau': ['1.0.12-1',
+            'libxau-1.0.12-1-x86_64.pkg.tar.zst',
+            '605c8b059c36792f4e0cc235acadf39d0762df6c7878825a1be01a00ae7ea21e'],
+ 'libxcb': ['1.17.0-1',
+            'libxcb-1.17.0-1-x86_64.pkg.tar.zst',
+            '2b2e7ac64b1d56c08a227c10bcab179605f2773f31db0a8c89f49f4e5b2f1292'],
+ 'libxcomposite': ['0.4.7-1',
+                   'libxcomposite-0.4.7-1-x86_64.pkg.tar.zst',
+                   '5d11e648ccccbd7cf19884a677441528d8546eb89a4fda57febb08446e619917'],
+ 'libxcursor': ['1.2.3-1',
+                'libxcursor-1.2.3-1-x86_64.pkg.tar.zst',
+                '2a90267877c2f5ffe6c41a8ef91e6def3b7720de7b4b2628b329373ce20c1b99'],
+ 'libxcvt': ['0.1.3-1',
+             'libxcvt-0.1.3-1-x86_64.pkg.tar.zst',
+             '0e402123056ca36d3462ea830d8b18275f8c3d30167b5cda9b8e690f58e53003'],
+ 'libxdamage': ['1.1.7-1',
+                'libxdamage-1.1.7-1-x86_64.pkg.tar.zst',
+                '36be52372da7f2f49f949fc8a0f3c6e4eaee6fb03761d67e17355bd15ea6cee6'],
+ 'libxdmcp': ['1.1.5-2',
+              'libxdmcp-1.1.5-2-x86_64.pkg.tar.zst',
+              '623c957c2fd4b427a0f5a531da44931f9f66521391ee0bd0e635479947036b65'],
+ 'libxext': ['1.3.7-1',
+             'libxext-1.3.7-1-x86_64.pkg.tar.zst',
+             'ac56905dc51bb652eca5f706fd7e7bb7ea81d4e057a236139fc769ce5ea10cf1'],
+ 'libxfixes': ['6.0.2-1',
+               'libxfixes-6.0.2-1-x86_64.pkg.tar.zst',
+               'd58ab2dbf326e36cf84792fe0dc12c34239ea04ac34159006a566103203db272'],
+ 'libxfont2': ['2.0.8-1',
+               'libxfont2-2.0.8-1-x86_64.pkg.tar.zst',
+               '6a6e19cba28dc8cb6ff4e94157c228b488783a3ff6784a8c50ef119d644c17b6'],
+ 'libxft': ['2.3.9-1',
+            'libxft-2.3.9-1-x86_64.pkg.tar.zst',
+            'a7841ed8e67dc3f94eca4672c8961329dfdd6b67836f8ac720a246d3aab02ecb'],
+ 'libxi': ['1.8.3-1', 'libxi-1.8.3-1-x86_64.pkg.tar.zst', '5ac5541f58978a3a5fab08c24f03da43200a7e9b25098e3e6da7bad7a0892cf0'],
+ 'libxinerama': ['1.1.6-1',
+                 'libxinerama-1.1.6-1-x86_64.pkg.tar.zst',
+                 '7a91e2e649d9b24946b2b8088c3d7f70fa0673a96d3bae80497f403e57fb7654'],
+ 'libxkbfile': ['1.2.0-1',
+                'libxkbfile-1.2.0-1-x86_64.pkg.tar.zst',
+                '78f14e9854c70527975cf2204a6dcbb55473ccda8f4da953b8f15618f167a0f3'],
+ 'libxpm': ['3.5.19-1',
+            'libxpm-3.5.19-1-x86_64.pkg.tar.zst',
+            'cb4df58d300485410132dcd0deeb209c0ef9a6e8d5280ec0f4cb532aba2c208e'],
+ 'libxrandr': ['1.5.5-1',
+               'libxrandr-1.5.5-1-x86_64.pkg.tar.zst',
+               '49d3a3596311477f8ad2e1735dae612013118802822f21ce22886f65103dd899'],
+ 'libxrender': ['0.9.12-1',
+                'libxrender-0.9.12-1-x86_64.pkg.tar.zst',
+                'fed0389073d5b107074eaab48cefcc2716e607865142cde5b579c8ceeefea142'],
+ 'libxshmfence': ['1.3.3-1',
+                  'libxshmfence-1.3.3-1-x86_64.pkg.tar.zst',
+                  '39d0f128e4efc393fcd3b42f20046ec0e854341b601f14b457d67add86036d13'],
+ 'libxt': ['1.3.1-1', 'libxt-1.3.1-1-x86_64.pkg.tar.zst', '5d4ee1f73c946cdd9b908b127157d6d826d198be982c91e199daf6bdd7f6b9ec'],
+ 'libxtst': ['1.2.5-1',
+             'libxtst-1.2.5-1-x86_64.pkg.tar.zst',
+             '7e036fc4ae02ec16d09efed08b111e33d4753aa959d12148461d653659a9f529'],
+ 'libxv': ['1.0.13-1',
+           'libxv-1.0.13-1-x86_64.pkg.tar.zst',
+           '9cae2311e50945fd5144575aa010da6009ca85d68a492f253920ac16c936e290'],
+ 'libxxf86vm': ['1.1.7-1',
+                'libxxf86vm-1.1.7-1-x86_64.pkg.tar.zst',
+                'b9215b44734a0149f6e9b3c9bfcbb5abef2b6f32b2767ed628bafc3f0cc38934'],
+ 'mesa': ['1:26.1.5-1',
+          'mesa-1:26.1.5-1-x86_64.pkg.tar.zst',
+          '24ab01582a716d8403c8c6b6aaddb9c448909491f074e560752b70ddd75a1ef4'],
+ 'pixman': ['0.46.4-1',
+            'pixman-0.46.4-1-x86_64.pkg.tar.zst',
+            'e87e665d25a2230a178d8490202e1d677fde5908f68ebedf7d987308fc26fcb6'],
+ 'plymouth': ['26.134.222-3',
+              'plymouth-26.134.222-3-x86_64.pkg.tar.zst',
+              '81b2f013974aca30ec7c9f9470ad6827467147076fbcf7b22492fadb6e35b124'],
+ 'shadow': ['4.19.4.arch1-1',
+            'shadow-4.19.4.arch1-1-x86_64.pkg.tar.zst',
+            'eee3933599a0b44fa9df71a1fe34b206f5dbd6c21ed9bc89dac504bd0aefa9aa'],
+ 'wayland': ['1.25.0-1',
+             'wayland-1.25.0-1-x86_64.pkg.tar.zst',
+             'abbbdae258e41f07ce9dec597e2fa4007d5bb74f13081032f82070d1f8f9ca71'],
+ 'xcb-proto': ['1.17.0-4',
+               'xcb-proto-1.17.0-4-any.pkg.tar.zst',
+               '98f661ef7c7e05eb7a687e859cf123a92806ceed8f55c0d70ddbac799988239a'],
+ 'xcb-util': ['0.4.1-2',
+              'xcb-util-0.4.1-2-x86_64.pkg.tar.zst',
+              '34ffaa2c68ac7985178a0cc379004fd40d0d0b1f02e48e8c0f4dc35b1e4946ea'],
+ 'xcb-util-image': ['0.4.1-3',
+                    'xcb-util-image-0.4.1-3-x86_64.pkg.tar.zst',
+                    'c77aec71c7fc172a8b6cf8af98ff9886fc290f7fc5715ec4cc9591842491e075'],
+ 'xcb-util-keysyms': ['0.4.1-5',
+                      'xcb-util-keysyms-0.4.1-5-x86_64.pkg.tar.zst',
+                      '312213911881c0742e2a825432feac761e863945b74bb3a6daca97a99778d35e'],
+ 'xcb-util-renderutil': ['0.3.10-2',
+                         'xcb-util-renderutil-0.3.10-2-x86_64.pkg.tar.zst',
+                         '4855eaf033ec72f27cce311ebf4b7c9bd8518c73ee3a372bd9b1cf7baaafa4dd'],
+ 'xcb-util-wm': ['0.4.2-2',
+                 'xcb-util-wm-0.4.2-2-x86_64.pkg.tar.zst',
+                 'aa4becb215290dc33fcf2938b4e5604fceaf1189e4d2d5688861001413fc888c'],
+ 'xorg-xprop': ['1.2.8-1',
+                'xorg-xprop-1.2.8-1-x86_64.pkg.tar.zst',
+                '05dcc5b1d6616fd7566f6616bc0868b72c1028c011b95732f445db76217f8510']}
+
+
+def _rc1_restrict_shadow(root):
+    # Reinstalling shadow restores passwd/gpasswd and the archive defaults
+    # for three other utilities. Only drop that extra bit on the exact live
+    # files whose reduced modes were reviewed. Never grant a bit here.
+    _chl_alpm_root(root)
+    owners, versions = _rc4_index(root)
+    for rel, digest in {'usr/bin/chage': 'b5273fc51013b0871876ec0e1e8307212394ef39f943badd204671d704125478',
+ 'usr/bin/expiry': 'd40f2974d5759b178fa57670512137e87561629111fadb622d58bb7bcb152bec',
+ 'usr/bin/sg': 'c8400a2eb496f58c82fc02153daef40bd5584f2012e1d1f561591a9ce582448d'}.items():
+        path = root / rel
+        if (versions.get("shadow") != "4.19.4.arch1-1" or owners.get(rel) != "shadow"
+                or path.resolve() != path or not path.is_file()):
+            raise BuildError("Unverified shadow provider: " + rel)
+        with path.open("rb") as stream:
+            meta = os.fstat(stream.fileno())
+            if ((meta.st_uid, meta.st_gid, meta.st_nlink, stat.S_IMODE(meta.st_mode)) != (0, 0, 1, 0o4755)
+                    or hashlib.file_digest(stream, "sha256").hexdigest() != digest):
+                raise BuildError("Unverified shadow metadata: " + rel)
+            os.fchmod(stream.fileno(), 0o755)
+
+
+def _rc1_live_packages(runtime, installed):
+    import gzip
+    extra = {}
+    for name, (version, filename, digest) in _RC1_LIVE_PINS.items():
+        if name not in ("plymouth", "chl-live-helpers") and installed.get(name) != version:
+            raise BuildError(f"Review changed runtime provider: {name}")
+        folder = Path(os.environ.get("CHL_LIVE_PACKAGE_DIR", "/var/cache/pacman/pkg"))
+        if name == "chl-live-helpers":
+            folder = Path(os.environ.get("CHL_LIVE_HELPERS_DIR", str(folder)))
+        archive = folder / filename
+        signature = folder / (filename + ".sig")
+        for path in archive, signature:
+            if not path.is_absolute() or path.resolve() != path or not path.is_file():
+                raise BuildError(f"Missing or redirected live input: {path}")
+        with archive.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                raise BuildError(f"Unreviewed live package: {name}")
+        subprocess.run(["gpgv", "--keyring", "/etc/pacman.d/gnupg/pubring.gpg", signature, archive], check=True)
+        record = _rc4_payloads([None, archive, signature])
+        if list(record) != [name] or record[name][1] != version:
+            raise BuildError(f"Incorrect live package identity: {name}")
+        entries = record[name][2]
+        if name in installed:
+            old = runtime / "var/lib/pacman/local" / (name + "-" + version) / "mtree"
+            if old.resolve() != old or dict(_rc4_mtree(gzip.decompress(old.read_bytes()))) != entries:
+                raise BuildError(f"Live database differs from signed input: {name}")
+        for rel, attrs in entries.items():
+            if rel.startswith("etc/pam.d/"):
+                path = runtime / rel
+                if (path.resolve() != path or not path.is_file() or
+                        hashlib.sha256(path.read_bytes()).hexdigest() != attrs.get("sha256digest")):
+                    raise BuildError("Preserve customized PAM input: " + rel)
+        extra.update(record)
+    return extra
+
+
+def _rc1_plymouth_default(runtime, key, name, attrs):
+    if name != "plymouth" or key not in ("etc/plymouth/plymouthd.conf", "etc/logrotate.d/bootlog"):
+        return False
+    path = runtime / key
+    meta = path.lstat()
+    return (path.resolve() == path and stat.S_ISREG(meta.st_mode) and
+            (meta.st_uid, meta.st_gid, stat.S_IMODE(meta.st_mode), meta.st_nlink) == (0, 0, 0o644, 1)
+            and hashlib.sha256(path.read_bytes()).hexdigest() == attrs["sha256digest"])
+
+
 def _rc4_live_plan(runtime, xfce, files):
     """Use the same verified core packages, with independent live settings and database."""
     owned, installed = _rc4_index(runtime)
     candidates = _rc4_payloads(files)
     optional = _rc4_gdm_profile(candidates, {key: name for name, (_, _, entries)
                                               in candidates.items() for key in entries})
-    # Do not overlay the target-only MPI group onto existing live providers.
-    # Existing packages keep their native ownership and dependency checks.
-    candidates = {name: rec for name, rec in candidates.items()
-                  if name not in optional and name not in _RC4_MPI_PINS}
+    # The runtime's Boost binaries link to MPI. Refresh the complete existing
+    # group from the signed bundle. Installed profiles still choose independently.
+    candidates = {name: rec for name, rec in candidates.items() if name not in optional and name != "zsh"}
+    extra = _rc1_live_packages(runtime, installed)
+    if not set(_RC4_MPI_PINS) <= installed.keys() or set(extra) & set(_RC4_LOCK):
+        raise BuildError("Unexpected live MPI baseline or protected provider change")
+    candidates.update(extra)
     selected = set(_RC4_DESKTOP) | _RC4_ADDONS | set(LIVE_PACKAGES) | set(_RC4_LOCK)
+    selected.update(extra)
+    selected.update(_RC4_MPI_PINS)
     # Offline Pacman -U has no sync repository to fetch missing transitive providers.
     selected.update({
         "alsa-card-profiles", "libebur128", "libfdk-aac", "libfreeaptx", "liblc3",
@@ -1956,6 +2410,7 @@ def _rc4_live_plan(runtime, xfce, files):
                     key, owned[key], name, selected, candidates):
                 raise BuildError(f"Conflicting live owners for {key}: {owned[key]} and {name}")
             if (key not in owned and os.path.lexists(runtime/key) and not key.startswith("usr/")
+                    and not _rc1_plymouth_default(runtime, key, name, entries[key])
                     and not _rc4_sddm_input(runtime, key, name)
                     and not _rc4_stock_xinit(runtime, key, name, entries[key])):
                 raise BuildError(f"Review unregistered configuration before provisioning {key}")
@@ -2156,6 +2611,9 @@ def _rc4_rsync(root, source, protected, overlay=False):
     # per installed file. Preserve directory traversal without following links.
     def fail(error):
         raise error
+    # The input is an old development snapshot. Do not forward arbitrary
+    # unregistered /usr or /opt files, even if no replacement package exists.
+    registered = {} if overlay else _rc4_index(source)[0]
     with tempfile.NamedTemporaryFile(prefix="chl-copy-") as rules:
         for folder, dirs, files in os.walk(source, onerror=fail):
             prefix = Path(folder).relative_to(source)
@@ -2163,6 +2621,30 @@ def _rc4_rsync(root, source, protected, overlay=False):
                 dirs.remove("pacman")
             for name in dirs[:] + files:
                 rel = str(prefix / name)
+                # The legacy GDM tree turned Arch's usr/sbin link into a
+                # directory. Never let rsync import that directory or its tools.
+                if not overlay and rel == "usr/sbin":
+                    if registered.get(rel) != "filesystem":
+                        raise BuildError("Missing filesystem ownership for usr/sbin")
+                    item = source / rel
+                    if item.is_symlink():
+                        if os.readlink(item) != "bin":
+                            raise BuildError("Unexpected source usr/sbin link")
+                    elif (item.is_dir() and all(
+                            child.name in ("gdm", "mkcomposecache") and not child.is_symlink()
+                            and child.is_file() and "usr/sbin/" + child.name not in registered
+                            for child in item.iterdir())):
+                        dirs.remove(name)
+                    else:
+                        raise BuildError("Review unexpected legacy usr/sbin contents")
+                    continue
+                if not overlay and rel.startswith(("usr/", "opt/")) and rel not in registered:
+                    if name not in dirs or (source / rel).is_symlink():
+                        continue
+                if not overlay and rel in protected and rel in ("etc/plymouth/plymouthd.conf", "etc/logrotate.d/bootlog"):
+                    if protected[rel] != "plymouth":
+                        raise BuildError("Unexpected provider for " + rel)
+                    continue
                 if not overlay and rel in protected and rel in ("etc/pam.d/sddm", "etc/pam.d/sddm-greeter"):
                     if not _rc4_sddm_input(source, rel, protected[rel]):
                         raise BuildError(f"Changed SDDM input during staging: {rel}")
@@ -2257,8 +2739,10 @@ def _native_bundle(directory, kver, pin):
             stream.seek(0)
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                 raise BuildError(f"Changed target package: {filename}")
-        subprocess.run(["gpgv", "--keyring", "/etc/pacman.d/gnupg/pubring.gpg", sig, pkg], check=True)
+        status = subprocess.check_output(["gpgv", "--status-fd", "1", "--keyring",
+                                          "/etc/pacman.d/gnupg/pubring.gpg", sig, pkg])
         name, version = subprocess.check_output(["pacman", "-Qp", pkg], text=True).split()
+        _rc4_chl_identity(name, filename, status)
         try:
             _reject_integration(name, filename)
             info = subprocess.check_output(["bsdtar", "-xOf", pkg, ".PKGINFO"], text=True)
@@ -2271,7 +2755,7 @@ def _native_bundle(directory, kver, pin):
             raise BuildError(str(error)) from error
         if name in _RC4_GDM_PINS and digest != _RC4_GDM_PINS[name]:
             raise BuildError(f"Unreviewed GDM archive {name}")
-        if name in inventory or name in _RC4_DENY or name.startswith(("chl-private", "chl-diagnostic")):
+        if name in inventory or name == "chl-live-helpers" or name in _RC4_DENY or name.startswith(("chl-private", "chl-diagnostic")):
             raise BuildError(f"Duplicate or forbidden target package: {name}")
         _rc4_release(name, version, digest)
         inventory[name] = version
@@ -2285,6 +2769,7 @@ def _native_bundle(directory, kver, pin):
                     raise BuildError(str(error)) from error
         for key, attrs in _rc4_mtree(mtree):
             _reject_integration(key, filename)
+            _rc4_policy_member(name, key, attrs)
             if name in ('chl-desktop-theme', 'chl-sddm-deep-explorer', 'chl-xfce-defaults'):
                 mode = "755" if key.startswith("usr/local/bin/") else "644"
                 if (_RC4_DESKTOP_OWNERS.get(key) != name or key not in _RC4_DEFAULT_HASHES or attrs.get("type") != "file"
@@ -2337,11 +2822,13 @@ def _native_bundle(directory, kver, pin):
                       "usr/lib/pam.d/systemd-user": "systemd",
                       "usr/lib/dbus-daemon-launch-helper": "dbus",
                       "usr/bin/dolphin": "dolphin", "usr/bin/konsole": "konsole",
+                      "usr/bin/fish": "fish", "usr/bin/nano": "nano", "usr/bin/zsh": "zsh",
                       "etc/pacman.conf": "pacman", "usr/bin/false": "coreutils",
                       "usr/bin/pacman": "pacman", "usr/lib/security/pam_selinux.so": "pam",
                       "usr/bin/unix_chkpwd": "pam", "etc/selinux/config": "selinux-refpolicy",
-                      _RC4_FC: "selinux-refpolicy",
-                      "etc/selinux/refpolicy/policy/policy.35": "selinux-refpolicy"}.items():
+                      "etc/pam.d/sudo": "sudo", "etc/pam.d/sudo-i": "sudo",
+                      "usr/lib/sudo/sesh": "sudo",
+                      **dict.fromkeys(_RC4_POLICY_PINS, "selinux-refpolicy")}.items():
         if owners.get(rel) != name:
             raise BuildError(f"Expected {name} to own {rel}")
     required = set(_INSTALLED_PINS) | {"usr/local/sbin/hardened-update", "etc/selinux/config",
@@ -2380,11 +2867,13 @@ def _native_plan(files, expected):
             "pacman", "--config", config, "--root", root, "--dbpath", db,
             "--gpgdir", "/etc/pacman.d/gnupg", "--noconfirm", "-Up",
             "--print-format", "%n %v", *files[1::2]], text=True, stdin=subprocess.DEVNULL)
-        _rc4_prepare_transaction(root, files[1::2], dict(line.split() for line in expected.splitlines()))
+        _rc4_prepare_transaction(root, files[1::2], dict(line.split() for line in expected.splitlines()),
+                                 "/etc/pacman.d/gnupg")
         if sorted(plan.splitlines()) != expected.splitlines():
             raise BuildError("Empty target Pacman plan differs from manifest")
 
 
+# === Immutable installation bundle and notices ===
 def _stage_native(root, kver):
     dest = root / "usr/share/chl-target"
     if dest.resolve() != dest:
@@ -2400,1085 +2889,126 @@ def _stage_native(root, kver):
     return hashlib.sha256(expected.encode()).hexdigest(), (archives, docs)
 
 
-INSTALLER_SCRIPT = r'''#!/usr/bin/env bash
-set -Eeuo pipefail
-
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-KVER=__KVER__
-with_gdm=0
-profile=11
-bundle=/run/hardened-live/lower/usr/share/chl-target
-notice=__NOTICE_SHA__
-[[ "$(readlink -e "$bundle")" == "$bundle" ]] || exit 2
-printf '%s  %s\n' "$notice" "$bundle/installation.txt" \
-    __LICENSE_SHA__ "$bundle/third-party.txt" __CHOICES_SHA__ "$bundle/choices.json" | sha256sum -c --quiet - || exit 2
-case "$#" in
-    0)
-        [[ -t 0 ]] || { echo "Interactive installation acknowledgment required." >&2; exit 2; }
-        cat "$bundle/installation.txt"
-        echo "Third-party notices available at $bundle/third-party.txt"
-        read -r -p "Type ACCEPT to acknowledge installation risks or anything else to cancel: " answer
-        [[ "$answer" == ACCEPT ]] || exit 2
-        echo "Recommended package set with SDDM. Customization is available in the Qt installer."
-        ;;
-    2)
-        [[ "$1" == "--accept-installation-risk=$notice" ]] || exit 2
-        case "$2" in
-            --profile=11|--profile=10|--profile=01|--profile=00|--profile=11m|--profile=10m|--profile=01m|--profile=00m) profile=$2; profile=${profile#--profile=} ;;
-            *) echo "Unknown or incompatible package profile." >&2; exit 2 ;;
-        esac
-        ;;
-    *) echo "Select a validated profile and acknowledge disk erasure risk. GDM requires a GNOME session." >&2; exit 2 ;;
-esac
-SOURCE_ROOT=/run/hardened-live/lower
-SOURCE_DEVICE_FILE=/run/hardened-live/source-device
-TARGET_MNT=/mnt/hardened-target
-TARGET_TOP=/mnt/hardened-target-top
-
-red=$'\033[1;31m'
-green=$'\033[1;32m'
-yellow=$'\033[1;33m'
-reset=$'\033[0m'
-
-cleanup() {
-    set +e
-    for p in "$TARGET_MNT/run" "$TARGET_MNT/sys" "$TARGET_MNT/proc" "$TARGET_MNT/dev"; do
-        mountpoint -q "$p" && umount -R "$p"
-    done
-    mountpoint -q "$TARGET_MNT/.snapshots" && umount "$TARGET_MNT/.snapshots"
-    mountpoint -q "$TARGET_MNT/boot" && umount "$TARGET_MNT/boot"
-    mountpoint -q "$TARGET_MNT/var/log" && umount "$TARGET_MNT/var/log"
-    mountpoint -q "$TARGET_MNT/home" && umount "$TARGET_MNT/home"
-    mountpoint -q "$TARGET_MNT" && umount "$TARGET_MNT"
-    mountpoint -q "$TARGET_TOP" && umount "$TARGET_TOP"
-}
-# Keep only fixed phase names and status codes. Never trace account data.
-set +x
-unset BASH_ENV ENV
-ulimit -c 0
-phase=target-mounts
-evidence=
-record_phase() {
-    phase=$1
-    if [[ -n "$evidence" ]]; then
-        printf '%(%FT%T%z)T %s\n' -1 "$phase" >>"$evidence"
-    fi
-}
-finish_install() {
-    local result=$?
-    trap - EXIT
-    set +e
-    unset P1 P2
-    if (( result != 0 )); then
-        printf '\nInstallation failed at %s (exit %d).\n' "$phase" "$result" >&2
-        if [[ -n "$evidence" ]]; then
-            printf '%(%FT%T%z)T FAILED %s exit=%d\n' -1 "$phase" "$result" >>"$evidence"
-            printf 'Target record: /var/log/%s\n' "${evidence##*/}" >&2
-        fi
-    fi
-    if [[ "$mounts_started" == yes ]]; then cleanup; fi
-    exit "$result"
-}
-require_target() {
-    local spec path sub actual db
-    [[ "$TARGET_MNT" == /mnt/hardened-target && -b "$ROOT_PART" && -n "$ROOT_UUID" ]] || exit 1
-    [[ "$(blkid -s UUID -o value "$ROOT_PART")" == "$ROOT_UUID" ]] || exit 1
-    for spec in ':@' '/home:@home' '/var/log:@var_log' '/.snapshots:@snapshots'; do
-        path="$TARGET_MNT${spec%:*}"
-        sub="${spec#*:}"
-        [[ "$(readlink -e "$path")" == "$path" ]] || exit 1
-        actual=$(findmnt -rn -M "$path" -o FSTYPE,UUID,FSROOT) || exit 1
-        [[ "$actual" == "btrfs $ROOT_UUID /$sub" ]] || exit 1
-    done
-    [[ ! "$TARGET_MNT" -ef / && ! "$TARGET_MNT" -ef "$SOURCE_ROOT" ]] || exit 1
-    [[ "$(readlink -e "$TARGET_MNT/etc")" == "$TARGET_MNT/etc" ]] || exit 1
-    for db in etc etc/passwd etc/group etc/shadow etc/gshadow etc/pam.d usr/bin; do
-        path="$TARGET_MNT/$db"
-        [[ "$(readlink -e "$path")" == "$path" ]] || exit 1
-        [[ "$(findmnt -rn -T "$path" -o TARGET)" == "$TARGET_MNT" ]] || exit 1
-    done
-}
-target_command() {
-    require_target
-    chroot "$TARGET_MNT" /usr/bin/env -i PATH=/usr/bin:/usr/sbin HOME=/root LC_ALL=C "$@"
+# === Verified builder inputs and guest payloads ===
+# Fix: a separate template narrows the Python builder's responsibilities, but
+# it must have the same integrity protection as the former embedded bytes.
+# Pin every input in this file so the existing builder digest covers the set.
+_SOURCE_SHA256 = {
+    "runtime/xfdesktop.css": "486b202c4caa3b4a48ae53cbdffa92c990a2f5d63a051a31fa1b273d5fb20bca",
+    "install_cleanup_worker.py": "18d0ae3aa68aac0857b3f91cc93cbf727989ac3b27826fbe282bbf6e73935a3c",
+    "diagnostic_dump_worker.py": "5f219ba57bd5b305099477350b3713bd945b663ce069ef7a8d6e863e0803d7f0",
+    "selinux_account_validation_worker.py": "47349ac01d5c223fd400a0ea1ba040ae9894b4c8f187c7f3b9c6bbbadcb78f9d",
+    "finalization_worker.py": "632289f9b479510793f901b8a171a308fcd0e2043870f92bc054ca77f95d0c11",
+    "chl_boot_check.py": "241a4cb5daad3927d9b0e5335bfab248998e2101490c5294b7d367b51ec5fb55",
+    "chl_transaction.py": "9e135a189c8e0c4b2894cfd20d83d3a0a0df8122244ffb278402996adb7fe39d",
+    "install_target_assist_worker.py": "50bfae16d2b6a5eed6bfaad8c09295312acd76d79c062338547368ac7b797480",
+    "python_keyring_worker.py": "e9b710e75a5dfab9ce075fa830e53cbb2fe479bd85386df9779f5c47ca1192d1",
+    "selinux_relabeler_worker.py": "d2bbd6cfd4972ff952bdc2d2c9399d2f6091f8d6515b8a293b5928be1037567e",
+    "runtime/accounts.py": "b2ad1eb92a6bae7754ea6f462fcad590c7fc239aeffd6434f606d1cdd40343ef",
+    "runtime/debug-handoff.sh.in": "382de57a3a5061487e223e957afbdb9a94f0202061e3074e82b89a1596f88e91",
+    "runtime/drm-trace.bash": "d003d66cd4c6795575f0fe94a8243fa7fc897609985453069f0f9125e4fa9f30",
+    "runtime/enable-blackarch.bash": "466128f3d01bb4e162df1b55d08aaeb7809a55afd495b0608ab284ab7c692a49",
+    "runtime/fstab.in": "ad90f27bd5bca41ddbdb080a0235031ec079f7d0b192db0c9aaeaa6e717ed177",
+    "runtime/installer.py": "1b7e5c05d6284a8b5327d782b2032a0a908252feb19e131ebdc861b57b41d92b",
+    "runtime/limine.conf.in": "b904965814e3fb90c4b6f7403cd333e0839046395a94eecc7147c4c131cb2f9d",
+    "runtime/live-init.sh.in": "4a292d872e93c528c08ea99bca0f1020e0b449238e8f754f195551f7c450e0dd",
+    "runtime/packages.py": "1c0171201d1e309872f3447a0897e2cfc3f1d3650c16e336b6ef46e5d06c8bd6",
+    "runtime/plymouth-quit.sh": "a29b50336e543e801bf8d81f209753ab1efb34641b4ce305e8dccdd9a64f7698",
+    "runtime/plymouth-start.sh": "8ef45e48fad7958ae53aa354de5462dbbe208d1d4cdd03d5435ee6d28a683675",
+    "runtime/sddm-xsetup.sh": "6a357ee7c05297d58daf8ac550b647461fe09febdc0d8143643be5eea2efd3dd",
+    "runtime/session-trace.bash": "1707bea9b5d939191dcdf3a1d0b78912179aabf66dc6deabed4a3ac484ba43d1",
+    "runtime/session.py": "e25662ac82ef3c315cb51d04c07c65acda5e0abee37f63574a9779d3b2572e0e",
+    "runtime/storage.py": "403118988f2ce773d181ca2105574ba7ba3c266317ef072bc4783c305ee810ab",
+    "runtime/update.bash": "d9f903fe9f34c0cd337b54a081824baf53b797b6fe775e01766db9d1a86085a9",
+    "runtime/verify.bash": "2a0fd42d56bbbe11bfe13b85795f0b75a2b3d81a34aedd98775d2d3cd7609f1b",
 }
 
 
-mounts_started=no
-trap finish_install EXIT
-
-partition_path() {
-    local disk=$1 number=$2
-    case "$disk" in
-        *[0-9]) printf '%sp%s\n' "$disk" "$number" ;;
-        *)     printf '%s%s\n' "$disk" "$number" ;;
-    esac
-}
-
-live_parent_disk() {
-    local dev pk
-    [[ -r "$SOURCE_DEVICE_FILE" ]] || return 0
-    dev=$(cat "$SOURCE_DEVICE_FILE")
-    pk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1 || true)
-    [[ -n "$pk" ]] && printf '/dev/%s\n' "$pk"
-}
-
-if [[ -t 1 ]]; then clear || true; else red= green= yellow= reset=; fi
-printf '%s\n' "${green}Corbett's Hardened Linux Disk Installer${reset}"
-printf '%s\n\n' "This installs a UEFI Limine system with a Btrfs root and @ subvolume."
-
-verify_sudo_pam() {
-    local file="$1/etc/pam.d/sudo" digest
-    if [[ -L "$1/etc" || -L "$1/etc/pam.d" || -L "$file" || ! -f "$file" ]] ||
-       ! digest=$(sha256sum -- "$file") || [[ "$digest" != "7ec1c668c10e0f83d00e25f336872212fe04ce2c2563e1d661d34d28852f4649  $file" ]]; then
-        echo "Missing, redirected or altered sudo PAM configuration" >&2
-        exit 1
-    fi
-}
-verify_sudo_pam "$SOURCE_ROOT"
-
-if [[ ! -d "$SOURCE_ROOT/usr" ]]; then
-    printf '%s\n' "${red}Live source root is unavailable at $SOURCE_ROOT.${reset}" >&2
-    exit 1
-fi
-
-[[ "$KVER" == 7.1.2-corbett-hardened-7.1.2-xfce ]] || exit 1
-# Transaction-only hook. CHL's Limine path uses a prebuilt Toybox initramfs.
-chl_verify_image() {
-    local file=$1 hash=$2
-    [[ -f "$file" && ! -L "$file" && "$(readlink -e "$file")" == "$file" ]] || return 1
-    printf '%s  %s\n' "$hash" "$file" | sha256sum -c --status - || return 1
-}
-chl_boot_inputs() {
-    chl_verify_image "$1/vmlinuz-$KVER.efi" "$chl_ksha" || return 1
-    chl_verify_image "$1/initramfs-$KVER.img.zst" "$chl_isha" || return 1
-    zstd -qt "$1/initramfs-$KVER.img.zst" || return 1
-}
-chl_stage_hook() {
-    local dir=$1/run/chl-boot
-    [[ -d "$1/run" && "$(readlink -e "$1/run")" == "$1/run" ]] || return 1
-    mkdir -m700 "$dir" || return 1
-    chl_verify_image "$2" "$chl_isha" || return 1
-    install -m600 "$2" "$dir/initrd.zst" || return 1
-    cat > "$dir/90-mkinitcpio-install.hook" <<'CHL_HOOK'
-[Trigger]
-Type = Package
-Operation = Install
-Operation = Upgrade
-Target = linux-chl-xfce
-[Action]
-Description = Validating CHL kernel and Toybox initramfs for Limine...
-When = PostTransaction
-Exec = /usr/bin/bash /run/chl-boot/check
-CHL_HOOK
-    {
-        printf 'set -euo pipefail\nKVER=%q\nchl_ksha=%q\nchl_isha=%q\n' "$KVER" "$chl_ksha" "$chl_isha"
-        declare -f chl_verify_image
-        cat <<'CHL_CHECK'
-chl_verify_image "/usr/lib/modules/$KVER/vmlinuz" "$chl_ksha"
-chl_verify_image /run/chl-boot/initrd.zst "$chl_isha"
-zstd -qt /run/chl-boot/initrd.zst
-printf '%s %s\n' "$chl_ksha" "$chl_isha" > /run/chl-boot/passed
-CHL_CHECK
-    } > "$dir/check"
-}
-chl_require_hook() {
-    local dir=$1/run/chl-boot
-    [[ -f "$dir/passed" && ! -L "$dir/passed" && "$(cat "$dir/passed")" == "$chl_ksha $chl_isha" ]] || return 1
-    chl_verify_image "$1/usr/lib/modules/$KVER/vmlinuz" "$chl_ksha" || return 1
-    chl_verify_image "$dir/initrd.zst" "$chl_isha" || return 1
-}
-KVER=7.1.2-corbett-hardened-7.1.2-xfce
-chl_ksha=fcf69e731e7db6e5bd7fb9eb0eaf86474f2adcf46226c9e49cb95f8cdfeb6f92
-chl_isha=4ec643d5897e655848be41c784eb0a1d1e8aa2cc76e17020bd7945c3bb61d066
-
-chl_boot_inputs "$SOURCE_ROOT/boot/EFI/Linux"
-record_phase signed-package-preflight
-echo "Checking signed target packages before disk selection..."
-bundle="$SOURCE_ROOT/usr/share/chl-target"
-[[ "$(findmnt -rn -M "$SOURCE_ROOT" -o FSTYPE)" == squashfs ]]
-[[ "$(readlink -e "$bundle")" == "$bundle" ]]
-work=$(mktemp -d /run/chl-native.XXXXXXXX)
-mkdir -p "$work/plan/var/log" "$work/plan/var/lib/pacman" "$work/plan/var/cache/pacman/pkg"
-cat >"$work/local.conf" <<'PACMAN'
-__LOCAL_CONFIG__PACMAN
-# RC3 and both source stages lack diffutils. Use the existing live
-# interpreter for a byte comparison, including files with identical stat data.
-chl_cmp() {
-    /usr/bin/python3.14 -IBS - "$1" "$2" <<'CHL_COMPARE'
-import filecmp, os, sys
-a, b = sys.argv[1:]
-if os.path.islink(a) or os.path.islink(b) or not filecmp.cmp(a, b, shallow=False):
-    raise SystemExit(f"Installation verification mismatch: {a} and {b}")
-CHL_COMPARE
-}
-
-native_pm() {
-    local root=$1
-    shift
-    LC_ALL=C /usr/bin/pacman --config "$work/local.conf" --root "$root" \
-        --dbpath "$root/var/lib/pacman" --cachedir "$root/var/cache/pacman/pkg" \
-        --logfile "$root/var/log/pacman.log" --gpgdir /etc/pacman.d/gnupg \
-        --noconfirm "$@" </dev/null
-}
-(
-    cd "$bundle"
-    printf '%s  SHA256SUMS\n%s  expected\n' __NATIVE_PIN__ __EXPECTED_PIN__ | sha256sum -c -
-    sha256sum --strict --quiet -c SHA256SUMS
-)
-# Re-evaluate the approved profile on the immutable lower medium before disk discovery.
-python3.14 -IBS - "$bundle" "$work" "$profile" <<'CHL_SELECT'
-import sys, json
-from pathlib import Path
-__SELECTION_FUNCTION__
-bundle, work = map(Path, sys.argv[1:3])
-archives = __ARCHIVE_MAP__
-profile = sys.argv[3]
-if json.loads((bundle/"choices.json").read_text()).get(profile) != "":
-    raise SystemExit("This package combination was not approved by the build preflight.")
-available = dict(line.split() for line in (bundle/"expected").read_text().splitlines())
-chosen = _rc4_select(profile, available, archives, __PROTECTED__, __FORBIDDEN__)
-names = {archives[n] for n in chosen}
-with (work/"expected").open("x") as out:
-    for n in sorted(chosen):
-        print(n, chosen[n], file=out)
-with (work/"selected").open("x") as out:
-    for line in (bundle/"SHA256SUMS").read_text().splitlines(True):
-        if line.split()[1] in names:
-            out.write(line)
-CHL_SELECT
-packages=()
-while read -r digest filename; do
-    pkg="$bundle/$filename"
-    pacman-key --verify "$pkg.sig" "$pkg"
-    packages+=("$pkg")
-done <"$work/selected"
-(( ${#packages[@]} > 0 ))
-native_pm "$work/plan" -Up --print-format '%n %v' "${packages[@]}" | LC_ALL=C sort >"$work/plan.list"
-chl_cmp "$work/plan.list" "$work/expected"
-python3.14 -IBS - "$work" "${packages[@]}" <<'CHL_PREPARE'
-import sys
-from pathlib import Path
-__TRANSACTION_FUNCTION__
-work = Path(sys.argv[1])
-expected = dict(line.split() for line in (work/"expected").read_text().splitlines())
-_rc4_prepare_transaction(work / "plan", sys.argv[2:], expected)
-CHL_PREPARE
-
-LIVE_DISK=$(live_parent_disk || true)
-
-# Found via live testing on 2026-08-03: the previous version filtered with
-# awk '$5 == "disk"', assuming lsblk always emits 5 fields. VirtualBox (and
-# other virtual/NVMe disks) report empty MODEL and TRAN values, and lsblk
-# omits empty columns rather than padding them -- so a VBox disk comes back
-# as only "NAME SIZE TYPE" and the $5 test never matched, leaving the disk
-# list completely empty and making installation impossible in a VM.
-# Filtering on TYPE directly via -I/-n avoids depending on field position.
-mapfile -t DISK_LIST < <(
-    lsblk -dpno NAME,TYPE \
-    | awk '$NF == "disk" { print $1 }' \
-    | while read -r dev; do
-        size=$(lsblk -dno SIZE "$dev" 2>/dev/null | head -n1)
-        model=$(lsblk -dno MODEL "$dev" 2>/dev/null | head -n1)
-        tran=$(lsblk -dno TRAN "$dev" 2>/dev/null | head -n1)
-        [[ -z "$model" ]] && model="(no model)"
-        [[ -z "$tran" ]] && tran="virtual"
-        printf '%s  %s  %s  %s\n' "$dev" "$size" "$model" "$tran"
-    done
-)
-
-if [[ ${#DISK_LIST[@]} -eq 0 ]]; then
-    printf '%s\n' "${red}No disks were found.${reset}" >&2
-    exit 1
-fi
-
-printf '%s\n\n' "Available whole disks:"
-for i in "${!DISK_LIST[@]}"; do
-    entry="${DISK_LIST[$i]}"
-    entry_disk=$(awk '{print $1}' <<< "$entry")
-    marker=""
-    if [[ -n "$LIVE_DISK" && "$entry_disk" == "$LIVE_DISK" ]]; then
-        marker="  ${yellow}(this is the USB/live boot disk -- cannot be selected)${reset}"
-    fi
-    printf '  [%d] %s%s\n' "$((i + 1))" "$entry" "$marker"
-done
-
-printf '\nSelect a disk by number: '
-read -r SELECTION
-
-if [[ ! "$SELECTION" =~ ^[0-9]+$ ]] || (( SELECTION < 1 || SELECTION > ${#DISK_LIST[@]} )); then
-    printf '%s\n' "${red}Invalid selection: $SELECTION${reset}" >&2
-    exit 1
-fi
-
-TARGET_DISK=$(awk '{print $1}' <<< "${DISK_LIST[$((SELECTION - 1))]}")
-TARGET_DISK=$(readlink -f "$TARGET_DISK")
-
-printf '\nSelected: %s\n' "$TARGET_DISK"
-
-if [[ ! -b "$TARGET_DISK" ]]; then
-    printf '%s\n' "${red}Not a block device: $TARGET_DISK${reset}" >&2
-    exit 1
-fi
-if [[ $(lsblk -dno TYPE "$TARGET_DISK") != disk ]]; then
-    printf '%s\n' "${red}Choose the whole disk, not a partition.${reset}" >&2
-    exit 1
-fi
-
-if [[ -n "$LIVE_DISK" && "$TARGET_DISK" == "$LIVE_DISK" ]]; then
-    printf '%s\n' "${red}Refusing to erase the USB/live boot disk: $TARGET_DISK${reset}" >&2
-    exit 1
-fi
-
-if findmnt -rn -S "$TARGET_DISK" >/dev/null 2>&1 || lsblk -nrpo MOUNTPOINTS "$TARGET_DISK" | grep -q '[^[:space:]]'; then
-    printf '%s\n' "${red}The target disk or one of its partitions is mounted. Unmount it first.${reset}" >&2
-    exit 1
-fi
-
-printf '\n%s\n' "${red}EVERYTHING on $TARGET_DISK will be destroyed.${reset}"
-printf 'Type exactly: ERASE %s\n> ' "$TARGET_DISK"
-read -r CONFIRM
-[[ "$CONFIRM" == "ERASE $TARGET_DISK" ]] || { echo "Cancelled."; exit 1; }
-
-ESP=$(partition_path "$TARGET_DISK" 1)
-ROOT_PART=$(partition_path "$TARGET_DISK" 2)
-
-printf '%s\n' "${yellow}Partitioning $TARGET_DISK...${reset}"
-sgdisk --zap-all "$TARGET_DISK"
-sgdisk --clear \
-    --new=1:1MiB:+1GiB --typecode=1:EF00 --change-name=1:HARDENEFI \
-    --new=2:0:0       --typecode=2:8300 --change-name=2:HARDENED_ROOT \
-    "$TARGET_DISK"
-partprobe "$TARGET_DISK"
-udevadm settle
-
-printf '%s\n' "${yellow}Formatting filesystems...${reset}"
-mkfs.fat -F 32 -n HARDENEFI "$ESP"
-mkfs.btrfs -f -L HARDENED_ROOT "$ROOT_PART"
-
-mkdir -p "$TARGET_TOP" "$TARGET_MNT"
-mount "$ROOT_PART" "$TARGET_TOP"
-mounts_started=yes
-btrfs subvolume create "$TARGET_TOP/@"
-btrfs subvolume create "$TARGET_TOP/@home"
-btrfs subvolume create "$TARGET_TOP/@var_log"
-btrfs subvolume create "$TARGET_TOP/@snapshots"
-btrfs subvolume set-default "$TARGET_TOP/@"
-umount "$TARGET_TOP"
-
-mount -o subvol=@,compress=zstd:3,noatime "$ROOT_PART" "$TARGET_MNT"
-mkdir -p "$TARGET_MNT/home" "$TARGET_MNT/var/log" "$TARGET_MNT/.snapshots" "$TARGET_MNT/boot"
-mount -o subvol=@home,compress=zstd:3,noatime "$ROOT_PART" "$TARGET_MNT/home"
-mount -o subvol=@var_log,compress=zstd:3,noatime "$ROOT_PART" "$TARGET_MNT/var/log"
-mount -o subvol=@snapshots,compress=zstd:3,noatime "$ROOT_PART" "$TARGET_MNT/.snapshots"
-mount "$ESP" "$TARGET_MNT/boot"
-
-ROOT_UUID=$(blkid -s UUID -o value "$ROOT_PART")
-ESP_UUID=$(blkid -s UUID -o value "$ESP")
-record_phase provision-native-target
-echo "Installing signed packages into the new Btrfs system..."
-[[ -n "$ROOT_UUID" && -n "$ESP_UUID" && "$(readlink -e "$TARGET_MNT")" == "$TARGET_MNT" ]]
-[[ "$(findmnt -rn -M "$TARGET_MNT" -o FSTYPE,UUID,FSROOT)" == "btrfs $ROOT_UUID /@" ]]
-[[ "$(findmnt -rn -M "$TARGET_MNT/boot" -o UUID)" == "$ESP_UUID" ]]
-[[ ! -e "$TARGET_MNT/var/lib" && ! -L "$TARGET_MNT/var/lib" ]]
-mkdir -p "$TARGET_MNT"/{var/lib/pacman,var/cache/pacman/pkg,dev,proc,sys,run}
-evidence=$(mktemp "$TARGET_MNT/var/log/chl-install-XXXXXXXX.log")
-chmod 0600 "$evidence"
-# The target must not see the live D-Bus, NSS or sudo runtime sockets.
-mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$TARGET_MNT/run"
-for tree in dev proc sys; do
-    mkdir -p "$TARGET_MNT/$tree"
-    mount --rbind "/$tree" "$TARGET_MNT/$tree"
-    mount --make-rslave "$TARGET_MNT/$tree"
-done
-
-record_phase pacman-transaction
-chl_stage_hook "$TARGET_MNT" "$SOURCE_ROOT/boot/EFI/Linux/initramfs-$KVER.img.zst"
-native_pm "$TARGET_MNT" --hookdir "$TARGET_MNT/run/chl-boot" -U "${packages[@]}" 2>&1 | tee "$work/install-result"
-if grep -qE '^(error:|==> ERROR:)|symbol lookup error' "$work/install-result"; then
-    echo "Pacman reported a transaction or hook failure." >&2
-    exit 1
-fi
-chl_require_hook "$TARGET_MNT"
-if (( with_gdm )); then
-    record_phase gdm-auth-and-labels
-    /usr/bin/python3.14 -IBS - "$TARGET_MNT" <<'CHL_GDM_CONFIG'
-import sys
-__GDM_CONFIG__
-_rc4_gdm_config(sys.argv[1], __GDM_PINS__, create=True)
-CHL_GDM_CONFIG
-fi
-record_phase protect-pam-transactions
-/usr/bin/python3.14 -IBS - "$TARGET_MNT" <<'CHL_PROTECT_PAM'
-import sys
-__RC4_GUARD__
-_rc4_pam_guard(sys.argv[1], create=True)
-CHL_PROTECT_PAM
-verify_native() {
-    require_target
-    local db="$TARGET_MNT/var/lib/pacman/local"
-    [[ "$(readlink -e "$db")" == "$db" && ! "$db" -ef /var/lib/pacman/local ]] || exit 1
-    [[ "$(findmnt -rn -T "$db" -o TARGET)" == "$TARGET_MNT" ]] || exit 1
-    /usr/bin/python3.14 -IBS - "$TARGET_MNT" "$with_gdm" <<'CHL_PACKAGE_POLICY'
-import sys
-__DISTRIBUTION_GATE__
-_check_distribution(sys.argv[1])
-if sys.argv[2] == "1":
-    _RC4_DENY = set(_RC4_DENY) - {"gdm", "libgdm"}
-    _RC4_DESKTOP.extend(["gdm", "libgdm"])
-    _rc4_gdm_config(sys.argv[1], __GDM_PINS__)
-_rc4_gate(sys.argv[1], _RC4_DESKTOP, _RC4_DENY)
-_rc4_shutdown(sys.argv[1])
-_rc4_audio(sys.argv[1])
-CHL_PACKAGE_POLICY
-    native_pm "$TARGET_MNT" -Dk
-    native_pm "$TARGET_MNT" -Q | LC_ALL=C sort >"$work/installed"
-    chl_cmp "$work/installed" "$work/expected"
-    native_pm "$TARGET_MNT" -Qk >/dev/null
-    native_pm "$TARGET_MNT" -Qo "$TARGET_MNT"/{etc/pam.d/sudo,usr/bin/sudo,usr/bin/pacman,usr/local/sbin/hardened-update}
-}
-record_phase verify-native-target
-verify_native
-for file in BOOT/BOOTX64.EFI BOOT/limine-bg.png "Linux/vmlinuz-$KVER.efi" "Linux/initramfs-$KVER.img.zst"; do
-    install -D -m 0644 "$SOURCE_ROOT/boot/EFI/$file" "$TARGET_MNT/boot/EFI/$file"
-    chl_cmp "$SOURCE_ROOT/boot/EFI/$file" "$TARGET_MNT/boot/EFI/$file"
-done
-chl_boot_inputs "$TARGET_MNT/boot/EFI/Linux"
-
-cat > "$TARGET_MNT/etc/fstab" <<EOF
-UUID=$ROOT_UUID  /           btrfs  rw,noatime,compress=zstd:3,subvol=@          0 0
-UUID=$ROOT_UUID  /home       btrfs  rw,noatime,compress=zstd:3,subvol=@home      0 0
-UUID=$ROOT_UUID  /var/log    btrfs  rw,noatime,compress=zstd:3,subvol=@var_log   0 0
-UUID=$ROOT_UUID  /.snapshots btrfs  rw,noatime,compress=zstd:3,subvol=@snapshots 0 0
-UUID=$ESP_UUID   /boot       vfat   rw,umask=0077                              0 2
-EOF
-mkdir -p "$TARGET_MNT/etc/kernel"
-printf '%s\n' "root=UUID=$ROOT_UUID rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on quiet splash" > "$TARGET_MNT/etc/kernel/cmdline"
-
-cat > "$TARGET_MNT/boot/EFI/BOOT/limine.conf" <<EOF
-# Corbett's Hardened Linux installed-system Limine configuration
-timeout: 8
-default_entry: 1
-graphics: yes
-interface_resolution: 1920x1080
-interface_branding: Corbett's Hardened Linux
-interface_branding_colour: ff3038
-interface_help_hidden: no
-interface_help_colour: d8dde8
-interface_help_colour_bright: ff3a40
-wallpaper: boot():/EFI/BOOT/limine-bg.png
-wallpaper_style: stretched
-term_font_scale: 2x2
-term_font_spacing: 1
-term_margin: 250
-term_margin_gradient: 28
-term_background: 980b1321
-term_foreground: f4f6fb
-term_background_bright: 301018
-term_foreground_bright: ffffff
-term_palette: 10131a;d92b38;3da85b;d6a83d;4d78d8;a858c7;45a8b8;d8dde8
-term_palette_bright: 4b5262;ff3646;56d878;ffd35a;6e9cff;dc79f2;67d7e8;ffffff
-editor_enabled: no
-
-/Corbett's Hardened Linux (default)
-    comment: Start the installed graphical system
-    protocol: linux
-    path: boot():/EFI/Linux/vmlinuz-$KVER.efi
-    module_path: boot():/EFI/Linux/initramfs-$KVER.img.zst
-    cmdline: root=UUID=$ROOT_UUID rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on quiet splash
-
-/+Advanced options for Corbett's Hardened Linux
-    comment: Recovery and diagnostic modes
-
-    //Check for Software Updates / Recovery
-        protocol: linux
-        path: boot():/EFI/Linux/vmlinuz-$KVER.efi
-        module_path: boot():/EFI/Linux/initramfs-$KVER.img.zst
-        cmdline: root=UUID=$ROOT_UUID rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on systemd.unit=hardened-update.target
-
-    //Verbose diagnostic boot
-        protocol: linux
-        path: boot():/EFI/Linux/vmlinuz-$KVER.efi
-        module_path: boot():/EFI/Linux/initramfs-$KVER.img.zst
-        cmdline: root=UUID=$ROOT_UUID rootfstype=btrfs rootflags=subvol=@ rw spec_store_bypass_disable=on loglevel=7 systemd.log_level=debug systemd.show_status=yes
-EOF
-
-printf '\nHostname [chl]: '
-read -r HOSTNAME_VALUE
-HOSTNAME_VALUE=${HOSTNAME_VALUE:-chl}
-printf '%s\n' "$HOSTNAME_VALUE" > "$TARGET_MNT/etc/hostname"
-
-require_target
-record_phase verify-authentication-inputs
-# Refuse redirected databases and stale overrides before any identity changes.
-for db in passwd group shadow gshadow; do
-    [[ -f "$TARGET_MNT/etc/$db" && ! -L "$TARGET_MNT/etc/$db" ]]
-done
-for path in etc/pam.d etc/sudoers.d dev proc sys run; do
-    [[ "$(readlink -e "$TARGET_MNT/$path")" == "$TARGET_MNT/$path" ]]
-done
-verify_sudo_pam "$TARGET_MNT"
-__CHECK_AUTH_FILES__
-if [[ -x "$TARGET_MNT/usr/bin/systemd-machine-id-setup" ]]; then
-    rm -f "$TARGET_MNT/etc/machine-id"
-    target_command /usr/bin/systemd-machine-id-setup
-fi
-
-record_phase reject-live-state
-for item in etc/pam.d/sddm-autologin etc/sudoers.d/10-hardened-live usr/local/sbin/hardened-install \
-            usr/local/bin/hardened-installer-qt usr/share/chl-target home/hardened; do
-    [[ ! -e "$TARGET_MNT/$item" && ! -L "$TARGET_MNT/$item" ]] || exit 1
-done
-awk -F: '$1=="hardened"{bad=1} END{exit bad}' "$TARGET_MNT/etc/passwd"
-record_phase target-keyring
-target_command /usr/bin/pacman-key --init
-target_command /usr/bin/pacman-key --populate archlinux
-
-mountpoint -q "$TARGET_MNT" || exit 1
-[[ -f "$TARGET_MNT/etc/shadow" && ! -L "$TARGET_MNT/etc/shadow" ]] || exit 1
-record_phase administrator-name
-printf '\nAdministrator username [corbett]: '
-read -r ADMIN_USER
-ADMIN_USER=${ADMIN_USER:-corbett}
-if [[ ! "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ || "$ADMIN_USER" == root || "$ADMIN_USER" == hardened ]]; then
-    echo "Invalid or reserved administrator name." >&2
-    exit 1
-fi
-record_phase create-administrator
-require_target
-[[ ! -e "$TARGET_MNT/home/$ADMIN_USER" && ! -L "$TARGET_MNT/home/$ADMIN_USER" ]]
-target_command /usr/bin/useradd -U -m -d "/home/$ADMIN_USER" -G wheel -s /usr/bin/zsh "$ADMIN_USER"
-printf '\nInstalled system passwords\n'
-unset P1 P2
-for account in "$ADMIN_USER" root; do
-    if [[ "$account" == root ]]; then record_phase root-password; else record_phase administrator-password; fi
-    while true; do
-        printf 'Password for installed %s: ' "$account"
-        IFS= read -rs P1
-        printf '\nRepeat password: '
-        IFS= read -rs P2
-        printf '\n'
-        [[ -n "$P1" && "$P1" == "$P2" ]] && break
-        echo "Passwords must match and cannot be empty."
-    done
-    printf '%s:%s\n' "$account" "$P1" | target_command /usr/bin/chpasswd
-    unset P1 P2
-done
-record_phase installed-display-manager
-require_target
-if [[ -e "$TARGET_MNT/usr/lib/systemd/system/gdm.service" ]]; then
-    systemctl --root="$TARGET_MNT" disable gdm.service
-fi
-systemctl --root="$TARGET_MNT" set-default graphical.target
-systemctl --root="$TARGET_MNT" enable sddm.service
-for unit in systemd-networkd.service systemd-resolved.service; do
-    systemctl --root="$TARGET_MNT" enable "$unit"
-    systemctl --root="$TARGET_MNT" is-enabled --quiet "$unit"
-done
-if [[ -e "$TARGET_MNT/usr/lib/systemd/system/systemd-resolved.service" ]]; then
-    rm -f "$TARGET_MNT/etc/resolv.conf"
-    ln -s ../run/systemd/resolve/stub-resolv.conf "$TARGET_MNT/etc/resolv.conf"
-fi
-
-record_phase account-and-policy-validation
-require_target
-identity=$(/usr/bin/python3.14 -IBS - "$TARGET_MNT" "$SOURCE_ROOT" "$ADMIN_USER" <<'CHL_TARGET_CHECK'
-# Runs in the live interpreter with explicit target paths. Only numeric IDs
-# leave the verifier. Never format account records or exception values.
-import hashlib, os, re, stat, sys
-from pathlib import Path
-
-root, source = map(Path, sys.argv[1:3])
-admin = sys.argv[3]
-pins = __INSTALLED_AUTH_PINS__
-services = set("root bin daemon mail ftp http nobody dbus systemd-coredump systemd-imds systemd-network systemd-oom systemd-journal-remote systemd-resolve systemd-timesync tss uuidd alpm avahi polkitd pcscd sddm brltty".split())
-
-def require(ok, reason):
-    if not ok:
-        raise SystemExit("Target verification failed: " + reason)
-
-def protected(key, directory=False):
-    p = root / key
-    require(p.resolve(strict=True) == p, "redirected path " + key)
-    st = p.stat()
-    require(st.st_uid == 0 and not st.st_mode & 0o022 and
-            (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)),
-            "ownership or mode " + key)
-    return p
-
-def database(name, fields):
-    p = protected("etc/" + name)
-    if name.endswith("shadow"):
-        require(not p.stat().st_mode & 0o077, "private database mode")
-    result = {}
-    for line in p.read_text().splitlines():
-        row = line.split(":")
-        require(len(row) == fields and row[0] and row[0] not in result, name + " record")
-        result[row[0]] = row
-    return result
-
-def check():
-    config = protected("etc/selinux/config").read_text().splitlines()
-    for setting in ("SELINUX=enforcing", "SELINUXTYPE=refpolicy"):
-        require([l.strip() for l in config if l.strip().startswith(setting.split("=")[0] + "=")] == [setting],
-                "installed SELinux configuration")
-    for key in ("etc", "home", "etc/pam.d", "etc/sudoers.d"):
-        protected(key, True)
-    for key, digest in pins.items():
-        require(hashlib.sha256(protected(key).read_bytes()).hexdigest() == digest, key)
-    # No extra identities, even locked, from a diagnostic image.
-    users = database("passwd", 7)
-    shadow = database("shadow", 9)
-    groups = database("group", 4)
-    private = database("gshadow", 4)
-    # GDM 51.2 ships a group-only sysusers declaration, no login user.
-    if (root / "usr/bin/gdm").exists():
-        require("gdm" in groups and groups["gdm"][2] == "120" and not groups["gdm"][3],
-                "GDM service group")
-    require(admin not in services | {"hardened", "gdm"} and
-            set(users) == set(shadow) == services | {admin}, "account inventory")
-    require(set(groups) == set(private) and "hardened" not in groups, "group inventory")
-    require(len({int(r[2]) for r in users.values()}) == len(users) and
-            len({int(r[2]) for r in groups.values()}) == len(groups), "duplicate numeric ID")
-    for name, row in users.items():
-        require(row[1] == "x" and row[3] in {r[2] for r in groups.values()}, "account linkage")
-        if name in (admin, "root"):
-            # Arch yescrypt or SHA-512 crypt only. Syntax is not a login test.
-            require(re.fullmatch(r"\$(?:y\$[./0-9A-Za-z]+\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{43}|6\$(?:rounds=[0-9]+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86})",
-                                 shadow[name][1]), "password storage")
-        else:
-            require(shadow[name][1].startswith(("!", "*")) and row[6].endswith(("/nologin", "/false")),
-                    "unapproved interactive account")
-    require(users["root"][2:4] == ["0","0"] and users["root"][5:] == ["/root","/usr/bin/bash"], "root identity")
-    uid, gid = map(int, users[admin][2:4])
-    require(1000 <= uid < 65534 and gid >= 1000 and groups[admin][2] == str(gid) and
-            groups["wheel"][3] == private["wheel"][3] == admin and not private["wheel"][2],
-            "administrator group membership")
-    for name, row in groups.items():
-        for field in (row[3], private[name][2], private[name][3]):
-            require(not field or set(field.split(",")) <= set(users), "stale group member")
-    home = root / "home" / admin
-    require(users[admin][5:] == ["/home/" + admin, "/usr/bin/zsh"] and home.is_dir()
-            and home.resolve() == home and not os.path.lexists(root / "home/hardened"), "home path")
-    st = home.stat()
-    require((st.st_uid,st.st_gid,stat.S_IMODE(st.st_mode)) == (uid,gid,0o700), "home owner or permissions")
-    for key, digest in __SKEL_CHECK__.items():
-        if not key.startswith("etc/skel/.config/"):
-            continue
-        f = home / key.removeprefix("etc/skel/")
-        require(f.resolve() == f and f.is_file() and (f.stat().st_uid, f.stat().st_gid) == (uid, gid)
-                and hashlib.sha256(f.read_bytes()).hexdigest() == digest, "desktop defaults or owner " + key)
-    for shell in ("/usr/bin/zsh", "/usr/bin/bash"):
-        require(shell in protected("etc/shells").read_text().splitlines() and
-                protected(shell[1:]).stat().st_mode & 0o111, "login shell")
-    require(not any(protected("etc/sudoers.d", True).iterdir()), "unexpected sudo override")
-    sudoers = protected("etc/sudoers")
-    require(stat.S_IMODE(sudoers.stat().st_mode) == 0o440 and
-            [line for line in sudoers.read_text().splitlines() if line and not line.startswith("##")] == [
-            "Defaults env_reset","Defaults mail_badpass",
-            'Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"',
-            "root ALL=(ALL:ALL) ALL", "%wheel ALL=(ALL:ALL) ALL", "#includedir /etc/sudoers.d"],
-            "sudo policy")
-    require(stat.S_IMODE(protected("usr/bin/sudo").stat().st_mode) == 0o4755, "sudo mode")
-    for key in ("etc/pam.d/sddm-autologin", "etc/sudo.conf", "etc/sddm.conf",
-                "usr/lib/pam.d/sddm-autologin", "usr/local/sbin/hardened-recovery-console",
-                "etc/sddm.conf.d/30-hardened-xfce-session.conf", "etc/sddm.conf.d/10-hardened-live.conf"):
-        require(not os.path.lexists(root / key), "live or unexpected override " + key)
-    # Only the signed vendor defaults and a theme-only drop-in. No login overrides.
-    vendor_pins = {'usr/lib/sddm/sddm.conf.d/default.conf': '33f8cedbcaa4f1843714c8c4c7b7499d9c427abc39dcc848aac3d8c5da4588d8', 'usr/lib/sddm/sddm.conf.d/zz-chl-deep-explorer.conf': '002490c6c8fdda94cc395cc034c652f082f1ad7aad042b5ff8f97abbf30ac1aa'}
-    folder = protected("usr/lib/sddm/sddm.conf.d", True)
-    require({str(f.relative_to(root)) for f in folder.iterdir()} == set(vendor_pins), "unexpected SDDM vendor file")
-    for key, digest in vendor_pins.items():
-        require(hashlib.sha256(protected(key).read_bytes()).hexdigest() == digest, "altered SDDM vendor file " + key)
-    for key in ("etc/sddm.conf.d","etc/polkit-1/rules.d"):
-        if os.path.lexists(root / key):
-            require(not any(protected(key, True).iterdir()), "unexpected override " + key)
-    for base in ("etc/systemd/system", "usr/lib/systemd/system"):
-        for p in protected(base, True).rglob("*"):
-            if p.suffix not in (".service", ".conf"):
-                continue
-            require(not re.search(r"private[-_]?(?:admin|console)|chl[-_](?:diag|private)|live-autologin", p.name, re.I), "diagnostic unit")
-            if p.is_symlink():
-                require(not re.search(r"chl[-_](?:diag|private)|live-autologin|hardened-recovery", os.readlink(p), re.I),
-                        "live or diagnostic unit link")
-                continue
-            if p.is_file():
-                for line in p.read_text(errors="replace").splitlines():
-                    if line.lstrip().startswith("ExecStart"):
-                        require(not re.search(r"--autologin|--skip-login|agetty\b.*\s-a\b|hardened-recovery-console", line), "console autologin")
-    for key in ("etc/doas.conf", "etc/sudoers.d/10-hardened-live"):
-        require(not os.path.lexists(root / key), "unexpected privilege or console override " + key)
-    require(os.readlink(root / "etc/systemd/system/display-manager.service") == "/usr/lib/systemd/system/sddm.service", "SDDM selection")
-    require(os.readlink(root / "etc/systemd/system/default.target") == "/usr/lib/systemd/system/graphical.target", "graphical target")
-    print(uid, gid)
-
-try:
-    check()
-except Exception:
-    raise SystemExit("Target verification failed: unreadable or malformed required data")
-
-
-CHL_TARGET_CHECK
-)
-read -r admin_uid admin_gid <<<"$identity"
-[[ "$admin_uid" =~ ^[0-9]+$ && "$admin_gid" =~ ^[0-9]+$ ]]
-
-record_phase selinux-target-labels
-[[ "$(target_command /usr/bin/getenforce)" == Enforcing ]]
-# Keep the live kernel, virtual filesystems and FAT ESP out of the walk.
-label_args=(-R -x -e /dev -e /proc -e /sys -e /run -e /boot)
-label_roots=(/ /home /var/log /.snapshots)
-target_command /usr/bin/restorecon "${label_args[@]}" "${label_roots[@]}"
-verify_labels() {
-    local changes
-    changes=$(target_command /usr/bin/restorecon -n -v "${label_args[@]}" "${label_roots[@]}") || exit 1
-    [[ -z "$changes" ]] || exit 1
-    if (( with_gdm )); then
-        target_command /usr/bin/matchpathcon -V /usr/bin/gdm /etc/gdm/Xsession /etc/gdm/custom.conf \
-            /usr/lib/gdm/{gdm-runtime-config,gdm-session-worker} /usr/lib/security/{pam_gdm,pam_selinux}.so \
-            /etc/pam.d/gdm-{password,fingerprint,smartcard,autologin,launch-environment} \
-            /usr/lib/systemd/system/gdm.service
-        for spec in /usr/bin/gdm:xdm_exec_t /etc/gdm/Xsession:xsession_exec_t \
-                    /usr/lib/gdm/gdm-runtime-config:xdm_exec_t /var/lib/gdm:xdm_var_lib_t /run/gdm:xdm_var_run_t; do
-            label=$(target_command /usr/bin/matchpathcon -n "${spec%:*}") || exit 1
-            [[ "$label" == "system_u:object_r:${spec##*:}" ]] || exit 1
-        done
-    fi
-    target_command /usr/bin/matchpathcon -V / /etc/passwd /etc/shadow /etc/group /etc/gshadow \
-        /etc/pam.d/{sudo,sddm,system-auth,chpasswd} /etc/sudoers /usr/bin/sudo "/home/$ADMIN_USER"
-}
-verify_labels
-
-record_phase sudo-negative-check
-require_target
-as_admin=(/usr/bin/setpriv --reuid="$admin_uid" --regid="$admin_gid" --init-groups
-          /usr/bin/env -i "HOME=/home/$ADMIN_USER" "USER=$ADMIN_USER" "LOGNAME=$ADMIN_USER" PATH=/usr/bin LC_ALL=C)
-[[ "$(target_command "${as_admin[@]}" /usr/bin/id -u)" == "$admin_uid" ]]
-if target_command "${as_admin[@]}" /usr/bin/sudo -k -n /usr/bin/id -u </dev/null >/dev/null 2>&1; then
-    echo "Unexpected passwordless administrative access." >&2
-    exit 1
-fi
-record_phase sudo-authentication
-printf 'Password for installed %s (verify sudo): ' "$ADMIN_USER"
-IFS= read -rs P1
-printf '\n'
-[[ -n "$P1" ]]
-sudo_uid=$(printf '%s\n' "$P1" | target_command "${as_admin[@]}" /usr/bin/sudo -k -S -p '' /usr/bin/id -u)
-unset P1
-[[ "$sudo_uid" == 0 ]]
-record_phase final-package-verification
-verify_native
-record_phase final-label-verification
-require_target
-verify_labels
-record_phase authentication-verified
-
-sync
-printf '\n%s\n' "${green}Installation complete.${reset}"
-printf '%s\n' "Remove the USB drive and reboot when ready."
-echo CHL_NATIVE_TARGET_VERIFIED_V1
-exit 0
-'''
-
-
-UPDATE_SCRIPT = r'''#!/usr/bin/env bash
-set -Eeuo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-
-CONFIG=/etc/hardened-arch/update.conf
-[[ -r "$CONFIG" ]] && source "$CONFIG"
-MANIFEST_URL=${MANIFEST_URL:-https://sourceforge.net/projects/hardened-linux-updater/files/updates/update-xfce.json/download}
-LOCAL_VERSION=$(sed -n 's/^VERSION_ID=//p' /usr/lib/os-release 2>/dev/null | tr -d '"' | head -n1)
-LOCAL_VERSION=${LOCAL_VERSION:-unknown}
-
-usage() {
-    echo "Usage: hardened-update [--download DIRECTORY] [--manifest URL] [--interactive]"
-}
-
-DOWNLOAD_DIR=
-INTERACTIVE=0
-while (($#)); do
-    case "$1" in
-        --download) DOWNLOAD_DIR=${2:?missing directory}; shift 2 ;;
-        --manifest) MANIFEST_URL=${2:?missing URL}; shift 2 ;;
-        --interactive) INTERACTIVE=1; shift ;;
-        -h|--help) usage; exit 0 ;;
-        *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
-    esac
-done
-
-if [[ -z "$MANIFEST_URL" || "$MANIFEST_URL" == __REPO_PLACEHOLDER__ ]]; then
-    echo "Update repository is not configured."
-    echo "Set MANIFEST_URL in $CONFIG after the SourceForge manifest is published."
-    (( INTERACTIVE )) && exec /bin/bash
-    exit 1
-fi
-case "$MANIFEST_URL" in
-    https://*) ;;
-    *) echo "Refusing a non-HTTPS update manifest: $MANIFEST_URL" >&2; exit 1 ;;
-esac
-
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-MANIFEST="$TMP/manifest.json"
-
-echo "Checking $MANIFEST_URL"
-if ! curl --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 15 --max-time 120 \
-        -o "$MANIFEST" "$MANIFEST_URL"; then
-    echo "Update check failed. Configure networking first (nmtui is useful when available)." >&2
-    (( INTERACTIVE )) && exec /bin/bash
-    exit 1
-fi
-
-if jq -e 'has("manifest_version") or has("test_only") or has("updates_enabled")' "$MANIFEST" >/dev/null; then
-    if jq -e '.manifest_version == 1 and .distribution_id == "chl" and .edition == "XFCE" and
-              .channel == "alpha" and .status == "testing" and .test_only == true and
-              .updates_enabled == false and .updates == [] and (has("iso") or has("artifacts") or has("update_available") | not)' "$MANIFEST" >/dev/null; then
-        echo "XFCE test manifest verified. Updates are disabled."
-        exit 0
-    fi
-    echo "Unsupported XFCE manifest. No downloads permitted." >&2
-    exit 1
-fi
-if jq -e '.schema == 1 and .edition == "xfce" and .update_available == false and (.version | strings | length > 0)' "$MANIFEST" >/dev/null; then
-    echo "No verified XFCE update is available."
-    exit 0
-fi
-jq -e '.schema == 1 and (.edition == null or .edition == "xfce") and (.update_available == null or .update_available == true) and (.version|type == "string") and (.iso.url|type == "string") and (.iso.sha512|type == "string")' \
-    "$MANIFEST" >/dev/null
-REMOTE_VERSION=$(jq -r '.version' "$MANIFEST")
-ISO_URL=$(jq -r '.iso.url' "$MANIFEST")
-ISO_SHA=$(jq -r '.iso.sha512' "$MANIFEST" | tr 'A-F' 'a-f')
-ISO_NAME=$(jq -r '.iso.filename // ("chl-" + .version + "-x86_64.iso")' "$MANIFEST")
-NOTES_URL=$(jq -r '.notes_url // empty' "$MANIFEST")
-
-printf '\nInstalled version: %s\nAvailable version: %s\n' "$LOCAL_VERSION" "$REMOTE_VERSION"
-if [[ "$LOCAL_VERSION" == "$REMOTE_VERSION" ]]; then
-    echo "This system matches the published version."
-elif [[ "$LOCAL_VERSION" == unknown ]] || [[ $(printf '%s\n%s\n' "$LOCAL_VERSION" "$REMOTE_VERSION" | sort -V | tail -n1) == "$REMOTE_VERSION" ]]; then
-    echo "An update is available."
-else
-    echo "The installed build is newer than the published manifest."
-fi
-[[ -n "$NOTES_URL" ]] && echo "Release notes: $NOTES_URL"
-echo "ISO SHA-512: $ISO_SHA"
-
-if [[ -n "$DOWNLOAD_DIR" ]]; then
-    [[ "$ISO_NAME" =~ ^[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*\.iso$ && "$ISO_SHA" =~ ^[a-f0-9]{128}$ ]] || exit 1
-    mkdir -p "$DOWNLOAD_DIR"
-    DEST="$DOWNLOAD_DIR/$ISO_NAME"
-    PART="$DEST.part"
-    echo "Downloading to $DEST"
-    curl --proto '=https' --proto-redir '=https' -fL --retry 3 -C - -o "$PART" "$ISO_URL"
-    ACTUAL=$(sha512sum "$PART" | awk '{print $1}')
-    if [[ "$ACTUAL" != "$ISO_SHA" ]]; then
-        echo "SHA-512 verification failed." >&2
-        echo "Expected: $ISO_SHA" >&2
-        echo "Actual:   $ACTUAL" >&2
-        exit 1
-    fi
-    mv -f "$PART" "$DEST"
-    echo "Verified download: $DEST"
-fi
-
-if (( INTERACTIVE )); then
-    echo
-    echo "Use: hardened-update --download /path/to/writable/storage"
-    exec /bin/bash
-fi
-'''
-
-
-VERIFY_SCRIPT = r'''#!/usr/bin/env bash
-set -Eeuo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-
-BASE=/run/hardened-live
-SOURCE_DEVICE_FILE="$BASE/source-device"
-MEDIA_MNT="$BASE/medium"
-
-echo "Corbett's Hardened Linux installation media verifier"
-echo
-
-if [[ ! -r "$SOURCE_DEVICE_FILE" ]]; then
-    echo "Could not determine the boot device: $SOURCE_DEVICE_FILE is missing." >&2
-    echo "The early-boot media discovery step did not record its source." >&2
-    exec /bin/bash
-fi
-SOURCE_DEVICE=$(cat "$SOURCE_DEVICE_FILE")
-echo "Boot device:    $SOURCE_DEVICE"
-
-if ! mountpoint -q "$MEDIA_MNT"; then
-    echo "Media is not mounted at $MEDIA_MNT." >&2
-    echo "Attempting to remount $SOURCE_DEVICE read-only for verification..." >&2
-    mkdir -p "$MEDIA_MNT"
-    mount -t iso9660 -o ro "$SOURCE_DEVICE" "$MEDIA_MNT" 2>/dev/null \
-        || mount -o ro "$SOURCE_DEVICE" "$MEDIA_MNT" 2>/dev/null \
-        || {
-            echo "Could not mount $SOURCE_DEVICE for verification." >&2
-            exec /bin/bash
-        }
-fi
-
-MANIFEST="$MEDIA_MNT/hardened/build-manifest.json"
-ROOTFS="$MEDIA_MNT/hardened/rootfs.sfs"
-
-if [[ ! -f "$MANIFEST" ]]; then
-    echo "Build manifest is missing from the media: $MANIFEST" >&2
-    exec /bin/bash
-fi
-if [[ ! -f "$ROOTFS" ]]; then
-    echo "Root filesystem image is missing from the media: $ROOTFS" >&2
-    exec /bin/bash
-fi
-
-EXPECTED=$(jq -r '.rootfs_sha512' "$MANIFEST" | tr 'A-F' 'a-f')
-if [[ -z "$EXPECTED" || "$EXPECTED" == null ]]; then
-    echo "Build manifest does not contain a rootfs_sha512 field." >&2
-    exec /bin/bash
-fi
-
-echo "Manifest version: $(jq -r '.version' "$MANIFEST")"
-echo "Built:            $(jq -r '.built_utc' "$MANIFEST")"
-echo
-echo "Hashing $ROOTFS ..."
-ACTUAL=$(sha512sum "$ROOTFS" | awk '{print $1}')
-
-echo
-echo "Expected SHA-512: $EXPECTED"
-echo "Actual SHA-512:   $ACTUAL"
-echo
-
-if [[ "$ACTUAL" == "$EXPECTED" ]]; then
-    echo "VERIFICATION PASSED: this media matches the recorded build."
-else
-    echo "VERIFICATION FAILED: this media does not match the recorded build." >&2
-    echo "Do not install from this media. Re-download or re-write it." >&2
-    exec /bin/bash
-fi
-
-echo
-echo "Press Enter to reboot, or Ctrl+C for a shell."
-read -r _ || true
-reboot -f
-'''
-
-
-LIVE_INIT = '#!/bin/sh\n# CHL physical-hardware-safe live-media initramfs.\nPATH=/bin:/sbin:/usr/bin:/usr/sbin\nexport PATH\n\nmkdir -p /proc /sys /dev /dev/pts /run /newroot\nmount -t proc proc /proc 2>/dev/null || true\nmount -t sysfs sysfs /sys 2>/dev/null || true\nmount -t devtmpfs devtmpfs /dev 2>/dev/null || true\nmkdir -p /dev/pts /run /newroot\nmount -t devpts devpts /dev/pts 2>/dev/null || true\nmount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run 2>/dev/null || true\n\nBASE=/run/hardened-live\nLOG=$BASE/early-init.log\nMEDIA_MNT=$BASE/medium\nLOWER=$BASE/lower\nRW=$BASE/rw\nmkdir -p "$BASE" "$MEDIA_MNT" "$LOWER" "$RW" /newroot\n: > "$LOG"\n\nlog() {\n    echo "[hardened-init] $*"\n    echo "[hardened-init] $*" >> "$LOG" 2>/dev/null || true\n}\n\nshow_diagnostics() {\n    echo\n    echo "===== /proc/cmdline ====="\n    cat /proc/cmdline 2>/dev/null || true\n    echo\n    echo "===== /proc/filesystems ====="\n    cat /proc/filesystems 2>/dev/null || true\n    echo\n    echo "===== blkid ====="\n    blkid 2>/dev/null || true\n    echo\n    echo "===== candidate block devices ====="\n    for dev in \\\n        /dev/disk/by-label/* \\\n        /dev/sd[a-z][0-9]* /dev/sd[a-z] \\\n        /dev/nvme[0-9]n[0-9]p[0-9]* /dev/nvme[0-9]n[0-9] \\\n        /dev/mmcblk[0-9]p[0-9]* /dev/mmcblk[0-9] \\\n        /dev/vd[a-z][0-9]* /dev/vd[a-z] \\\n        /dev/xvd[a-z][0-9]* /dev/xvd[a-z] \\\n        /dev/sr[0-9] /dev/cdrom\n    do\n        [ -e "$dev" ] && echo "$dev"\n    done\n    if command -v dmesg >/dev/null 2>&1; then\n        echo\n        echo "===== recent kernel messages ====="\n        if command -v tail >/dev/null 2>&1; then\n            dmesg 2>/dev/null | tail -n 120\n        else\n            dmesg 2>/dev/null\n        fi\n    fi\n}\n\nfail() {\n    if [ "${PLYMOUTH_ACTIVE:-0}" -eq 1 ] && [ -x /usr/bin/plymouth ]; then\n        /usr/bin/plymouth quit >/dev/null 2>&1 || true\n    fi\n    log "FATAL: $*"\n    show_diagnostics\n    echo\n    echo "Early boot failed; rebooting."\n    echo "Early-boot log: $LOG"\n    sleep 8; reboot -f\n}\n\nISO_LABEL="__ISO_LABEL__"\nMODE="live"\nMEDIA_HINT=""\nWAIT_SECONDS=120\nDEBUG_SHELL=0\nPLYMOUTH_ACTIVE=0\n\nfor word in $(cat /proc/cmdline 2>/dev/null); do\n    case "$word" in\n        iso_label=*) ISO_LABEL="${word#iso_label=}" ;;\n        hardened.label=*) ISO_LABEL="${word#hardened.label=}" ;;\n        hardened.media=*) MEDIA_HINT="${word#hardened.media=}" ;;\n        hardened.mode=*) MODE="${word#hardened.mode=}" ;;\n        hardened.wait=*) WAIT_SECONDS="${word#hardened.wait=}" ;;\n        hardened.debug=1) DEBUG_SHELL=1 ;;\n        rd.shell|rd.shell=1) DEBUG_SHELL=1 ;;\n    esac\ndone\n\nif [ "$MODE" = "live" ] || \\\n   [ "$MODE" = "install" ] || \\\n   [ "$MODE" = "update" ]; then\n\n    case " $(cat /proc/cmdline 2>/dev/null) " in\n        *" splash "*)\n            if [ -x /usr/bin/plymouthd ] && \\\n               [ -x /usr/bin/plymouth ]; then\n\n                mkdir -p /run/plymouth\n\n                /usr/bin/plymouthd \\\n                    --mode=boot \\\n                    --pid-file=/run/plymouth/pid \\\n                    >/dev/null 2>&1 || true\n\n                /usr/bin/plymouth show-splash \\\n                    >/dev/null 2>&1 || true\n\n                /usr/bin/plymouth display-message \\\n                    --text="Starting Corbett\'s Hardened Linux" \\\n                    >/dev/null 2>&1 || true\n\n                PLYMOUTH_ACTIVE=1\n            fi\n            ;;\n    esac\nfi\n\ncase "$WAIT_SECONDS" in\n    \'\'|*[!0-9]*) WAIT_SECONDS=120 ;;\nesac\n\nlog "starting physical-media discovery"\nlog "label=$ISO_LABEL mode=$MODE wait=${WAIT_SECONDS}s"\n[ -n "$MEDIA_HINT" ] && log "explicit media hint=$MEDIA_HINT"\n\n# Ask Toybox mdev to rescan hardware when that applet is available.\nif command -v mdev >/dev/null 2>&1; then\n    echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true\n    mdev -s >> "$LOG" 2>&1 || true\nelif [ -x /bin/toybox ]; then\n    /bin/toybox mdev -s >> "$LOG" 2>&1 || true\nfi\n\nMEDIUM=""\nSFS=""\n\ntry_medium() {\n    dev="$1"\n    [ -n "$dev" ] || return 1\n    [ -b "$dev" ] || return 1\n\n    umount "$MEDIA_MNT" >/dev/null 2>&1 || true\n\n    # DD-written hybrid media normally mounts as ISO9660. The automatic\n    # fallback also handles firmware layouts exposing the files on a partition.\n    if mount -t iso9660 -o ro "$dev" "$MEDIA_MNT" >> "$LOG" 2>&1 || \\\n       mount -o ro "$dev" "$MEDIA_MNT" >> "$LOG" 2>&1\n    then\n        if [ -f "$MEDIA_MNT/hardened/rootfs.sfs" ]; then\n            MEDIUM="$dev"\n            SFS="$MEDIA_MNT/hardened/rootfs.sfs"\n            log "live medium found on $MEDIUM"\n            return 0\n        fi\n        umount "$MEDIA_MNT" >/dev/null 2>&1 || true\n    fi\n    return 1\n}\n\nscan_media_once() {\n    # Highest-confidence paths first.\n    [ -n "$MEDIA_HINT" ] && try_medium "$MEDIA_HINT" && return 0\n\n    LABEL_PATH="/dev/disk/by-label/$ISO_LABEL"\n    [ -e "$LABEL_PATH" ] && try_medium "$LABEL_PATH" && return 0\n\n    LABEL_DEVICE=$(blkid -L "$ISO_LABEL" 2>/dev/null | head -n 1)\n    [ -n "$LABEL_DEVICE" ] && try_medium "$LABEL_DEVICE" && return 0\n\n    # Partitions first, then whole devices. Optical devices are last so an\n    # empty sr0 cannot distract from the USB stick.\n    for dev in \\\n        /dev/sd[a-z][0-9]* \\\n        /dev/nvme[0-9]n[0-9]p[0-9]* \\\n        /dev/mmcblk[0-9]p[0-9]* \\\n        /dev/vd[a-z][0-9]* \\\n        /dev/xvd[a-z][0-9]* \\\n        /dev/sd[a-z] \\\n        /dev/nvme[0-9]n[0-9] \\\n        /dev/mmcblk[0-9] \\\n        /dev/vd[a-z] \\\n        /dev/xvd[a-z] \\\n        /dev/sr[0-9] /dev/cdrom\n    do\n        try_medium "$dev" && return 0\n    done\n    return 1\n}\n\nelapsed=0\nwhile [ "$elapsed" -lt "$WAIT_SECONDS" ]; do\n    scan_media_once && break\n    if command -v mdev >/dev/null 2>&1; then\n        mdev -s >> "$LOG" 2>&1 || true\n    elif [ -x /bin/toybox ]; then\n        /bin/toybox mdev -s >> "$LOG" 2>&1 || true\n    fi\n    if [ $((elapsed % 10)) -eq 0 ]; then\n        log "waiting for physical boot media (${elapsed}/${WAIT_SECONDS}s)"\n    fi\n    sleep 1\n    elapsed=$((elapsed + 1))\ndone\n\n[ -n "$MEDIUM" ] || fail "could not locate media containing /hardened/rootfs.sfs"\n[ -f "$SFS" ] || fail "live root image disappeared: $SFS"\nlog "rootfs image=$SFS"\n\n# Some minimal initramfs/devtmpfs combinations expose loop-control but not\n# numbered loop nodes. Create a small set if Toybox can provide mknod.\nLOOP=$(losetup -f 2>/dev/null || true)\nif [ -z "$LOOP" ]; then\n    if command -v mknod >/dev/null 2>&1; then\n        MKNOD=mknod\n    elif [ -x /bin/toybox ]; then\n        MKNOD="/bin/toybox mknod"\n    else\n        MKNOD=""\n    fi\n    if [ -n "$MKNOD" ]; then\n        [ -e /dev/loop-control ] || $MKNOD /dev/loop-control c 10 237 2>/dev/null || true\n        i=0\n        while [ "$i" -lt 16 ]; do\n            [ -e "/dev/loop$i" ] || $MKNOD "/dev/loop$i" b 7 "$i" 2>/dev/null || true\n            i=$((i + 1))\n        done\n        LOOP=$(losetup -f 2>/dev/null || true)\n    fi\nfi\n[ -n "$LOOP" ] || fail "no usable loop device"\n\nlosetup -r "$LOOP" "$SFS" >> "$LOG" 2>&1 || \\\n    fail "could not attach rootfs.sfs to $LOOP"\nmount -t squashfs -o ro "$LOOP" "$LOWER" >> "$LOG" 2>&1 || \\\n    fail "could not mount SquashFS root"\n\n[ -x "$LOWER/sbin/init" ] || [ -x "$LOWER/usr/lib/systemd/systemd" ] || \\\n    fail "SquashFS root has no executable systemd init"\n\nmount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$RW" >> "$LOG" 2>&1 || \\\n    fail "could not create writable tmpfs layer"\nmkdir -p "$RW/upper" "$RW/work"\nmount -t overlay overlay \\\n    -o lowerdir="$LOWER",upperdir="$RW/upper",workdir="$RW/work" \\\n    /newroot >> "$LOG" 2>&1 || fail "could not mount OverlayFS live root"\n\nINIT=/sbin/init\n[ -x "/newroot$INIT" ] || INIT=/usr/lib/systemd/systemd\n[ -x "/newroot$INIT" ] || fail "systemd is not executable in the overlay root"\n\nprintf \'%s\\n\' "$MEDIUM" > "$BASE/source-device"\nprintf \'%s\\n\' "$MODE" > "$BASE/mode"\nprintf \'%s\\n\' "$ISO_LABEL" > "$BASE/iso-label"\n\nif [ "$DEBUG_SHELL" -eq 1 ]; then\n    log "debug shell requested; type exit to continue into systemd"\n    sh\nfi\n\nlog "switching to $INIT on $MEDIUM"\nif [ "${PLYMOUTH_ACTIVE:-0}" -eq 1 ] && [ -x /usr/bin/plymouth ]; then\n    /usr/bin/plymouth display-message --text="Handing off to Corbett\'s Hardened Linux" >/dev/null 2>&1 || true\nfi\n\nmkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/run\nmount --move /proc /newroot/proc || fail "could not move /proc"\nmount --move /sys /newroot/sys || fail "could not move /sys"\nmount --move /dev /newroot/dev || fail "could not move /dev"\nmount --move /run /newroot/run || fail "could not move /run"\n\nexec switch_root /newroot "$INIT"\n\necho "switch_root returned unexpectedly"\nsleep 8; reboot -f\n'
-
-DRM_TRACE_SCRIPT = r'''#!/usr/bin/env bash
-# Continuous DRM/display initialization tracer. Started as early as
-# multi-user.target allows, runs for the life of the session, and gives a
-# single timestamped record of everything from kernel DRM readiness through
-# a confirmed-stable XFCE session. Intended for alpha/beta diagnostic use
-# only; strip before a production release (see build script --public-build
-# notes).
-set -u
-LOG=/var/log/hardened-drm-trace.log
-mkdir -p /var/log 2>/dev/null
-
-ts() { date +%s.%N; }
-
-{
-    echo "===================================================="
-    echo "[$(ts)] hardened-drm-trace starting"
-    echo "[$(ts)] kernel: $(uname -r 2>/dev/null)"
-    for card in /sys/class/drm/card*; do
-        [ -e "$card" ] || continue
-        name=$(basename "$card")
-        status_file="$card/status"
-        if [ -r "$status_file" ]; then
-            echo "[$(ts)] $name status: $(cat "$status_file" 2>/dev/null)"
-        fi
-    done
-} >> "$LOG" 2>/dev/null
-
-# Real-time DRM subsystem events, timestamped by udev itself as they occur.
-# This is the actual evidence trail for a hardware-timing race: it shows the
-# exact moment DRM devices/connectors come and go, independent of anything
-# userspace decides to log on its own.
-if command -v udevadm >/dev/null 2>&1; then
-    (
-        udevadm monitor --udev --subsystem-match=drm 2>/dev/null \
-            | while IFS= read -r line; do
-                echo "[$(ts)] udev: $line" >> "$LOG" 2>/dev/null
-            done
-    ) &
-fi
-
-# Kernel-ring-buffer DRM/GPU messages in follow mode, same timestamping
-# discipline, catches driver-level detail udev alone will not show.
-if command -v dmesg >/dev/null 2>&1; then
-    (
-        dmesg -w 2>/dev/null \
-            | grep -i -E "drm|gpu|vgaarb|becoming.*master|nomodeset" \
-            | while IFS= read -r line; do
-                echo "[$(ts)] dmesg: $line" >> "$LOG" 2>/dev/null
-            done
-    ) &
-fi
-
-wait
-'''
-
-
-SESSION_TRACE_SCRIPT = r'''#!/usr/bin/env bash
-# Session diagnostics run as the desktop user. Never require a system log.
-set -u
-state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/hardened"
-if ! mkdir -p -- "$state_dir" || ! LOG=$(mktemp "$state_dir/xfce-session.XXXXXXXX"); then
-    exec /usr/bin/startxfce4.real "$@"
-fi
-exec 3>>"$LOG" || exec /usr/bin/startxfce4.real "$@"
-
-ts() { date +%s.%N; }
-
-{
-    echo "[$(ts)] startxfce4 wrapper: launch requested"
-    for card in /sys/class/drm/card*; do
-        [ -e "$card" ] || continue
-        status_file="$card/status"
-        if [ -r "$status_file" ]; then
-            echo "[$(ts)] $(basename "$card") status at launch: $(cat "$status_file" 2>/dev/null)"
-        fi
-    done
-} >&3 2>/dev/null
-
-/usr/bin/startxfce4.real "$@" >&3 2>&1 &
-XFCE_PID=$!
-
-echo "[$(ts)] startxfce4.real pid=$XFCE_PID" >&3 2>/dev/null || true
-
-# Observe startup asynchronously. Require two consecutive complete samples.
-(
-    samples=0
-    for attempt in {1..30}; do
-        sleep 1
-        kill -0 "$XFCE_PID" 2>/dev/null || break
-        missing=""
-        for proc in xfwm4 xfce4-panel xfdesktop; do
-            pgrep -u "$UID" -x "$proc" >/dev/null 2>&1 || missing="$missing $proc"
-        done
-        if [[ -n "$missing" ]]; then
-            samples=0
-        else
-            (( ++samples >= 2 )) && break
-        fi
-    done
-    if (( samples >= 2 )); then
-        result="READY: xfwm4, xfce4-panel and xfdesktop running at sample $attempt"
-    else
-        result="INCOMPLETE: sample $attempt, missing ${missing:-unknown} or session ended"
-    fi
-    echo "[$(ts)] $result" >&3
-    mkdir -p "$HOME/.config/hardened" && echo "[$(ts)] $result" >>"$HOME/.config/hardened/panel-crash.log"
-) &
-
-wait "$XFCE_PID"
-RC=$?
-echo "[$(ts)] startxfce4 wrapper: session process exited with code $RC" >&3 2>/dev/null
-exit "$RC"
-'''
+def _source(name: str) -> str:
+    """Read a pinned sibling exactly once. Reject substituted paths and writable inputs."""
+    path = Path(__file__).resolve().parent / name
+    if name not in _SOURCE_SHA256 or path.resolve() != path:
+        raise BuildError(f"Unknown or redirected builder input: {name}")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022:
+                raise BuildError(f"Unsafe builder input: {name}")
+            content = stream.read()
+    except OSError as exc:
+        raise BuildError(f"Cannot open builder input: {name}") from exc
+    if hashlib.sha256(content).hexdigest() != _SOURCE_SHA256[name]:
+        raise BuildError(f"Changed builder input: {name}")
+    return content.decode("utf-8")
+
+
+# These files run in the guest. Keep the reviewed terminal/Qt protocol and
+# native package checks independent of the host's build-time Python workers.
+
+# Install 08: GTK crashed during desktop icon tooltip lookup. Keep the
+# signed skeleton unchanged and pin the single derived per-user preference.
+_DESKTOP_XML = "etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+_USER_XML_SHA256 = "2488f34dcc8b644ed12f3a6d74f23cca3107156118cda5047d8050b90ae16e1d"
+_ICON_CSS = _source("runtime/xfdesktop.css")
+
+
+def _rc4_user_desktop(home, create=False):
+    """Style only XFCE icon labels. Never overwrite custom CSS or follow links."""
+    config = home / ".config"
+    xml = home / _DESKTOP_XML.removeprefix("etc/skel/")
+    gtk = config / "gtk-3.0"
+    css = gtk / "gtk.css"
+    owner = home.stat()
+    ids = (owner.st_uid, owner.st_gid)
+
+    def check(path, directory=False):
+        meta = path.lstat()
+        kind = stat.S_ISDIR(meta.st_mode) if directory else (
+            stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1)
+        if (path.resolve(strict=True) != path or not kind or meta.st_mode & 0o022
+                or (meta.st_uid, meta.st_gid) != ids):
+            raise ValueError("Unsafe desktop default " + path.name)
+
+    check(home, True)
+    check(config, True)
+    check(xml)
+    if create:
+        raw = xml.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != _RC4_DEFAULT_HASHES[_DESKTOP_XML]:
+            raise ValueError("Unexpected XFCE skeleton copy")
+        updated, count = re.subn(rb'(name="show-tooltips" type="bool"\s+value=")true"', rb'\g<1>false"', raw)
+        if count != 1 or hashlib.sha256(updated).hexdigest() != _USER_XML_SHA256:
+            raise ValueError("Unexpected XFCE tooltip setting")
+        if not os.path.lexists(gtk):
+            gtk.mkdir(mode=0o700)
+            os.chown(gtk, *ids, follow_symlinks=False)
+        check(gtk, True)
+        with css.open("xb") as stream:
+            stream.write(_ICON_CSS.encode())
+            os.fchown(stream.fileno(), *ids)
+            os.fchmod(stream.fileno(), 0o644)
+        with os.fdopen(os.open(xml, os.O_WRONLY | os.O_NOFOLLOW), "wb") as stream:
+            stream.write(updated)
+            stream.truncate()
+    check(gtk, True)
+    check(css)
+    if css.read_bytes() != _ICON_CSS.encode() or hashlib.sha256(xml.read_bytes()).hexdigest() != _USER_XML_SHA256:
+        raise ValueError("XFCE user label or tooltip mismatch")
+
+
+UPDATE_SCRIPT = _source("runtime/update.bash")
+
+
+VERIFY_SCRIPT = _source("runtime/verify.bash")
+
+
+LIVE_INIT = _source("runtime/live-init.sh.in")
+
+DRM_TRACE_SCRIPT = _source("runtime/drm-trace.bash")
+
+
+SESSION_TRACE_SCRIPT = _source("runtime/session-trace.bash")
 
 
 def os_release(version: str, repo_url: str) -> str:
@@ -3505,6 +3035,7 @@ def os_release(version: str, repo_url: str) -> str:
     )
 
 
+# === Guest service definitions ===
 def systemd_units(root: Path) -> None:
     unit_dir = root / "usr/lib/systemd/system"
     installer_service = textwrap.dedent(
@@ -3680,7 +3211,9 @@ def _register_live_shells(root: Path) -> None:
     if shells.is_symlink():
         raise BuildError("Unexpected symlink at /etc/shells")
     lines = shells.read_text().splitlines() if shells.exists() else []
-    for shell in ("/usr/bin/zsh", "/usr/bin/bash", "/bin/bash", "/bin/sh"):
+    # A stale shell entry must not authorize an optional shell on live media.
+    lines = [line for line in lines if line.strip() not in ("/usr/bin/zsh", "/bin/zsh")]
+    for shell in ("/usr/bin/fish", "/bin/fish", "/usr/bin/bash", "/bin/bash", "/bin/sh"):
         if shell not in lines and os.access(root / shell.lstrip("/"), os.X_OK):
             lines.append(shell)
     write_text(shells, "\n".join(lines) + "\n")
@@ -3690,6 +3223,10 @@ def _register_live_shells(root: Path) -> None:
 # complete SHA256SUMS checks for both installations. Qt WebEngine has its
 # own version scheme and was built against qt6-base 6.12.1-2.
 _RC4_LOCK = {
+    # Use the same CHL builds for live and installed roots. The sudo build
+    # includes SELinux, Linux audit, PAM login support and OpenSSL 4.
+    "sudo": ("1.9.17.p2-6.1", "949bb1e8de02f2e1958973892a9ff10e9e2b94f3ea09e4c0a7ef4369fbd90ec6"),
+    "nano": ("9.4-1.1", "5682217e8fa199bc578a5a9352fd54055f0c7a7bf0f333509ef3d1b041e2e9f4"),
     "cjson": ("1.7.19-1", "a6f4cff724d7dfc0661c313680945c17c8416ef1d42c0ecd9c8be5feb7e1e90d"),
     "elementary-icon-theme": ("8.2.0-2.1", "9fe20b1a159f1c47ef209ee005fd7d0620534992a088f1fdee2c42f79726419f"),
     "exo": ("4.21.1-1.1", "bee086f56c50e5c6b6b9ce1bfc4cce2d58946318d73eb98538a055f74c382c33"),
@@ -3784,6 +3321,7 @@ _RC4_LOCK = {
     "qt6-webengine": ("6.140.1-1", "81e17391c414769b5c8ab06f78927c01bbcb3411917e1d57f277d908ac920a9e"),
     "qt6-websockets": ("6.12.1-1", "ec52502be6fec22b3b779564e6dcb581e65c64d99761a83da182b602a8bc8661"),
     "qt6-webview": ("6.12.1-1", "db7c46632c1a82efcd9ee7c59003d92ce7cd7d36fbe3c4c5c564fd098e564807"),
+    # RC3 compiled on December 22 and packaged by CHL on December 27.
     "selinux-refpolicy": ("2.20260922-1.1", "d5a08990a3a2402796045db74907f3dbd68fc00b6c507a9183f69d98cefa227e"),
     "xorg-xkbcomp": ("1.5.0-1", "662f4ad50763b9d4192bb4f2bbd81ba3c50630a0ec2a83a13deb8770f785734d"),
     "xorg-xmodmap": ("1.0.12-1", "b040927d0d96084c46d591a16c67e5f456e6d93d7eb6e560191d714a4fe9f577"),
@@ -3796,6 +3334,8 @@ _CHL_ALPM = {name: _RC4_LOCK[name] for name in (
 
 # Independent digest checks do not replace the required detached signatures.
 _RC4_NEW_NATIVE = {
+    # Install 08 shipped neither the intended login shell nor a console editor.
+    "fish": ("4.10.0-1", "548d4a73f70acf8fe88ee4052dd17fd6cc7694169a6f942b52ab4fdad9e3d229"),
     "systemd-sysvcompat": ("263-1.1", "e3ceeae7079dceddd51db42d11c75e69a7d70643f59ad64f03fde02f93af537f"),
     "pipewire": ("1:1.6.12-1", "46f2f6a21b2ca36d730b8dcd4a1ae7f3a1bc53d82443eb7d96f1833164f845c9"),
     "libpipewire": ("1:1.6.12-1", "5369c9a0421dcb4914efbafd786b02647907ae1a135eb7e0ebc4c2d6d41eb334"),
@@ -3931,11 +3471,19 @@ def _chl_package_excludes(source, *, overlay=False):
             args.append("--exclude=/" + rel)
     return args
 
-_RC4_HOOK_NAMESPACE = 'set -eu\ntest "$$" = 1\nroot=$1; shift\ntest -n "$root" && test "$root" != / && test "$(realpath -e "$root")" = "$root"\nfor d in proc dev run; do\n test -d "$root/$d" && test "$(realpath -e "$root/$d")" = "$root/$d"\n if mountpoint -q "$root/$d"; then exit 90; fi\ndone\nmount -t proc -o nosuid,nodev,noexec,ro proc "$root/proc"\nmount -t tmpfs -o nosuid,noexec,mode=755 tmpfs "$root/dev"\nmount -t tmpfs -o nosuid,nodev,mode=755 tmpfs "$root/run"\nfor dev in null zero full random urandom; do\n test -c "/dev/$dev"\n touch "$root/dev/$dev"\n mount --bind "/dev/$dev" "$root/dev/$dev"\ndone\nln -s /proc/self/fd "$root/dev/fd"\nln -s fd/0 "$root/dev/stdin"\nln -s fd/1 "$root/dev/stdout"\nln -s fd/2 "$root/dev/stderr"\nmkdir -m1777 "$root/dev/shm"\nexport SYSTEMD_OFFLINE=1\n# Transaction-only hook. CHL\'s Limine path uses a prebuilt Toybox initramfs.\nchl_verify_image() {\n    local file=$1 hash=$2\n    [[ -f "$file" && ! -L "$file" && "$(readlink -e "$file")" == "$file" ]] || return 1\n    printf \'%s  %s\\n\' "$hash" "$file" | sha256sum -c --status - || return 1\n}\nchl_boot_inputs() {\n    chl_verify_image "$1/vmlinuz-$KVER.efi" "$chl_ksha" || return 1\n    chl_verify_image "$1/initramfs-$KVER.img.zst" "$chl_isha" || return 1\n    zstd -qt "$1/initramfs-$KVER.img.zst" || return 1\n}\nchl_stage_hook() {\n    local dir=$1/run/chl-boot\n    [[ -d "$1/run" && "$(readlink -e "$1/run")" == "$1/run" ]] || return 1\n    mkdir -m700 "$dir" || return 1\n    chl_verify_image "$2" "$chl_isha" || return 1\n    install -m600 "$2" "$dir/initrd.zst" || return 1\n    cat > "$dir/90-mkinitcpio-install.hook" <<\'CHL_HOOK\'\n[Trigger]\nType = Package\nOperation = Install\nOperation = Upgrade\nTarget = linux-chl-xfce\n[Action]\nDescription = Validating CHL kernel and Toybox initramfs for Limine...\nWhen = PostTransaction\nExec = /usr/bin/bash /run/chl-boot/check\nCHL_HOOK\n    {\n        printf \'set -euo pipefail\\nKVER=%q\\nchl_ksha=%q\\nchl_isha=%q\\n\' "$KVER" "$chl_ksha" "$chl_isha"\n        declare -f chl_verify_image\n        cat <<\'CHL_CHECK\'\nchl_verify_image "/usr/lib/modules/$KVER/vmlinuz" "$chl_ksha"\nchl_verify_image /run/chl-boot/initrd.zst "$chl_isha"\nzstd -qt /run/chl-boot/initrd.zst\nprintf \'%s %s\\n\' "$chl_ksha" "$chl_isha" > /run/chl-boot/passed\nCHL_CHECK\n    } > "$dir/check"\n}\nchl_require_hook() {\n    local dir=$1/run/chl-boot\n    [[ -f "$dir/passed" && ! -L "$dir/passed" && "$(cat "$dir/passed")" == "$chl_ksha $chl_isha" ]] || return 1\n    chl_verify_image "$1/usr/lib/modules/$KVER/vmlinuz" "$chl_ksha" || return 1\n    chl_verify_image "$dir/initrd.zst" "$chl_isha" || return 1\n}\nKVER=7.1.2-corbett-hardened-7.1.2-xfce\nchl_ksha=fcf69e731e7db6e5bd7fb9eb0eaf86474f2adcf46226c9e49cb95f8cdfeb6f92\nchl_isha=4ec643d5897e655848be41c784eb0a1d1e8aa2cc76e17020bd7945c3bb61d066\ninitrd=$1; shift\nchl_stage_hook "$root" "$initrd"\n"$@" --hookdir "$root/run/chl-boot"\nchl_require_hook "$root"\n'
+
+# === Isolated native package transactions ===
 def _rc4_offline_transaction(root, initrd, command):
+    """Keep the network, IPC, PID and mount isolation for both Pacman paths."""
+    # Fix: the worker executes only verified Python source. Passing it as an
+    # argument avoids importing code from the working directory or consuming
+    # stdin, which must remain available for the two reviewed JACK questions.
+    parents = [os.readlink(f"/proc/self/ns/{name}") for name in ("mnt", "pid", "net", "ipc")]
     return ["unshare", "--net", "--ipc", "--pid", "--fork", "--mount", "--mount-proc",
-            "--propagation", "private", "--", "/bin/bash", "-ec", _RC4_HOOK_NAMESPACE,
-            "chl-hooks", root, initrd, *command]
+            "--propagation", "private", "--", sys.executable, "-IBS", "-c",
+            _source("chl_transaction.py"), *parents, root, initrd,
+            _source("chl_boot_check.py"), *command]
+
 
 
 def _rc4_install_audio_switch(command):
@@ -3999,6 +3547,9 @@ def _chl_alpm_install(root, common, initrd):
             name, version = subprocess.check_output(["pacman", "-Qp", archive], text=True).split()
             if name in planned:
                 raise BuildError(f"Duplicate live input: {name}")
+            if name in _CHL_ARCH:
+                # Recheck the live input immediately before the Pacman preview.
+                _rc4_release(name, version, hashlib.sha256(archive.read_bytes()).hexdigest())
             planned[name] = version
         if set(_RC4_LOCK) - planned.keys():
             raise BuildError("Incomplete RC4 core transaction")
@@ -4037,7 +3588,8 @@ def _chl_alpm_gate(root):
     import gzip
     db = _chl_alpm_root(root)
     expected = {}
-    for name, version, _, mtree in _chl_alpm_payloads():
+    payloads = tuple(_chl_alpm_payloads())
+    for name, version, _, mtree in payloads:
         record = db / f"{name}-{version}"
         if not record.is_dir() or record.resolve() != record:
             raise BuildError(f"Missing package registration: {record.name}")
@@ -4080,6 +3632,21 @@ def _chl_alpm_gate(root):
     if owners != expected:
         raise BuildError(f"Pacman ownership mismatch: {sorted(set(expected.items()) - set(owners.items()))[:5]}")
     subprocess.run(["/usr/bin/pacman", "--root", root, "--dbpath", db.parent, "-Dk"], check=True)
+    # Resolve the exact reviewed sibling even with python -I and no cwd imports.
+    worker_path = Path(__file__).resolve().with_name("chl_metadata_worker.py")
+    if worker_path.resolve() != worker_path or not worker_path.is_file():
+        raise BuildError("Missing or redirected CHL metadata worker")
+    source = worker_path.read_bytes()
+    if hashlib.sha256(source).hexdigest() != "77bc4164d47b80af2deb4534b963b05d4d6ea7ad82272d8e216a9f28b7a22fb9":
+        raise BuildError("CHL metadata worker changed")
+    import types
+    worker = types.ModuleType("chl_metadata_worker")
+    exec(compile(source, str(worker_path), "exec"), worker.__dict__)
+    try:
+        worker.validate_package_metadata(root=root, payloads=payloads, workers=2,
+                                         include_directories=False)
+    except worker.MetadataValidationError as error:
+        raise BuildError(f"ALPM metadata gate failed: {error}") from error
     print(f"Pacman ownership verified for {len(expected)} paths", flush=True)
 
 
@@ -4152,15 +3719,15 @@ def _mask_xfce_kde_prefix(root: Path) -> None:
 def _check_live_login(root: Path) -> None:
     users = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()
              if line.startswith("hardened:")]
-    if len(users) != 1 or len(users[0]) != 7 or users[0][-1] != "/usr/bin/zsh":
-        raise BuildError("Expected a single hardened account using /usr/bin/zsh")
+    if len(users) != 1 or len(users[0]) != 7 or users[0][-1] != "/usr/bin/fish":
+        raise BuildError("Expected a single hardened account using /usr/bin/fish")
     allowed = (root / "etc/shells").read_text().splitlines()
     for shell in (users[0][-1], "/bin/bash", "/usr/bin/bash"):
         if shell not in allowed or not os.access(root / shell.lstrip("/"), os.X_OK):
             raise BuildError(f"Missing or unlisted login shell: {shell}")
 
 
-# Arch pambase 20260616-1 and sudo 1.9.17.p2-6. RC3 SDDM rules with
+# Arch pambase 20260616-1 and CHL sudo 1.9.17.p2-6.1. RC3 SDDM rules with
 # GJFr SELinux session boundaries. Review pins on package or policy updates.
 _PAM_PINS = {
     "etc/pam.d/chpasswd": "a955ecbd82a801102fad756bb98dca778c1eba14a3367c601d6237b75642c36b",
@@ -4175,10 +3742,13 @@ _PAM_PINS = {
     "etc/pam.d/sddm-greeter": "3406bce46be8450e28ddbccfbcd0e1f8fa585d57da8833ff7294cf3aee84bb46",
     "etc/pam.d/login": "8fa4fe9aa665872e52a644a3ffc625a51d1647a61fdb6244a0f8781b61e1654f",
     "etc/pam.d/systemd-user": "1ad4ab35ab01a5c5f04d3d6e3ff4b00c8fe52f74bcdc318faac43d205888a7fc",
+    # --with-pam-login uses a separate service. Keep both stacks identical.
+    "etc/pam.d/sudo-i": "7ec1c668c10e0f83d00e25f336872212fe04ce2c2563e1d661d34d28852f4649",
+    "usr/lib/sudo/sesh": "e0737805f97c0f55978bbada6221af48959a7fb544d9b2eee2a4daf06a37d9c0",
     "etc/pam.d/sudo": "7ec1c668c10e0f83d00e25f336872212fe04ce2c2563e1d661d34d28852f4649",
-    "usr/bin/sudo": "e9f8a0d0b52fff1391dbde8fbd2c14a010a1b4daa338e948a9f2e217de84e689",
-    "usr/lib/sudo/sudoers.so": "d31acc6f6404acd89f05915fe00ec2618c842bc48aaa6cc9455d3c6c1bb78bba",
-    "usr/lib/sudo/libsudo_util.so.0.0.0": "37dc9a12dc8876f715126b423eac74247d1902dadbcdebc6cf3d331f541725e7",
+    "usr/bin/sudo": "8f53ec71ca33b9c1bb8174fb0aa44f3d3c7f2b73ac14392504d3f1432cb5f54a",
+    "usr/lib/sudo/sudoers.so": "76dc30c2f0498fc28e6f99046928e7433ec9f2eb95e647e2c82a64c701d7e793",
+    "usr/lib/sudo/libsudo_util.so.0.0.0": "3fc06b940ab6686b3d544da883557ac9f45b9105694e7065ece20b6be8a6ffcc",
 }
 _PAM_INPUTS = {
     "login": "ee917d55042f78b8bb03f5467e5233e3e2ddc2fe01e302bc53b218003fe22275",
@@ -4198,24 +3768,126 @@ _PAM_PAYLOADS = {
 # Embed the same reviewed pins for the installer. Exclude live-only files.
 _INSTALLED_PINS = {k: v for k, v in _PAM_PINS.items()
                    if k != "etc/pam.d/sddm-autologin" and not k.startswith("etc/sddm.conf.d/")}
-import inspect
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__DISTRIBUTION_GATE__",
-    "\n".join(inspect.getsource(f) for f in (_reject_integration, _check_distribution,
-             _rc4_index, _rc4_mtree, _rc4_pam_guard, _rc4_desktop_files, _rc4_gate, _rc4_audio, _rc4_shutdown, _rc4_gdm_config))
-    + "\n_RC4_DESKTOP_OWNERS = " + repr(_RC4_DESKTOP_OWNERS)
-    + "\n_RC4_COMMON_VERSIONS = " + repr(_RC4_COMMON_VERSIONS)
-    + "\n_RC4_DEFAULT_HASHES = " + repr(_RC4_DEFAULT_HASHES)
-    + "\n_RC4_DESKTOP = " + repr(sorted(_RC4_FIXED)) + "\n_RC4_DENY = " + repr(sorted(_RC4_DENY)))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__GDM_CONFIG__", inspect.getsource(_rc4_gdm_config))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__GDM_PINS__", repr(_RC4_GDM_PAM))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__SKEL_CHECK__", repr(_RC4_DEFAULT_HASHES))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__RC4_GUARD__", inspect.getsource(_rc4_pam_guard))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__LOCAL_CONFIG__", _LOCAL_CONFIG)
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__INSTALLED_AUTH_PINS__", repr(_INSTALLED_PINS))
-INSTALLER_SCRIPT = INSTALLER_SCRIPT.replace("__CHECK_AUTH_FILES__", "\n".join(
-    f'[[ ! -L "$TARGET_MNT/{key}" ]] && [[ $(sha256sum -- "$TARGET_MNT/{key}") == "{digest}  $TARGET_MNT/{key}" ]] || exit 1'
-    for key, digest in _INSTALLED_PINS.items()
-))
+# Reuse the live policy pins before labeling and during account validation.
+_INSTALLED_PINS.update(_RC4_POLICY_PINS)
+# === Standalone installer generation ===
+# Share reviewed policy functions with the live installer. No shell quoting,
+# heredocs, blind token replacement or imports from a writable guest path.
+# The live installer is a single isolated program. Embed the reviewed classes
+# explicitly so stale host modules or guest site-packages cannot supply workers.
+_INSTALLER_WORKERS = (
+    ('install_target_assist_worker.py', ('InstallStage', 'InstallTargetAssistWorker')),
+    ('selinux_relabeler_worker.py', ('SELinuxRelabelerWorker',)),
+    ('python_keyring_worker.py', ('KeyringWorker',)),
+    ('install_cleanup_worker.py', ('InstallCleanupError', 'CleanupResult', 'InstallCleanupWorker')),
+    ('diagnostic_dump_worker.py', ('DiagnosticDumpError', 'DiagnosticResult', 'DiagnosticDumpWorker')),
+    ('selinux_account_validation_worker.py', ('AccountPolicyValidationError', 'SELinuxAccountValidationWorker')),
+    ('finalization_worker.py', ('FinalizationError', 'FinalizationState', 'FinalizationResult', 'FinalizationWorker')),
+)
+
+
+def _installer_tail():
+    import ast
+
+    # Keep imports in the pinned session prelude. Worker imports cannot
+    # rebind prior classes or introduce a second module resolution path.
+    imports = {ast.unparse(node) for node in ast.parse(_source("runtime/session.py")).body
+               if isinstance(node, (ast.Import, ast.ImportFrom))}
+    parts = []
+    for filename, names in _INSTALLER_WORKERS:
+        text = _source(filename)
+        tree = ast.parse(text, filename=filename)
+        classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+        if tuple(node.name for node in classes) != names:
+            raise BuildError(f"Unexpected installer classes in {filename}")
+        lines = text.splitlines()
+        for node in tree.body:
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                continue
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if ast.unparse(node) not in imports | {"from __future__ import annotations"}:
+                    raise BuildError(f"Unreviewed worker import in {filename}")
+                continue
+            if not isinstance(node, ast.ClassDef):
+                raise BuildError(f"Unexpected module-level statement in {filename}: {type(node).__name__}")
+            # Include @dataclass on the new result types in the single-file installer.
+            start = min([node.lineno] + [item.lineno for item in node.decorator_list])
+            parts.append("\n".join(lines[start - 1:node.end_lineno]))
+    parts.extend(_source("runtime/" + name) for name in
+                 ("storage.py", "packages.py", "accounts.py", "installer.py"))
+    return "\n\n".join(parts)
+
+
+def _render_installer(kver, expected_pin, archives, docs, key_data):
+    import ast
+    import inspect
+
+    if (not all(re.fullmatch(r"[0-9a-f]{64}", x) for x in (_NATIVE_PIN, expected_pin))
+            or hashlib.sha256(key_data).hexdigest() != "5639e5897e659ea3606f57401d8d9049ecd164c94ae1014f5ccf92282b6877a2"):
+        raise BuildError("Unverified install inputs")
+    worker = _source("chl_transaction.py")
+    boot = []
+    for node in ast.parse(worker).body:
+        if isinstance(node, ast.Assign) and node.targets[0].id in ("KVER", "KERNEL_SHA256", "INITRD_SHA256", "HOOK"):
+            if node.targets[0].id == "KVER" and ast.literal_eval(node.value) != kver:
+                raise BuildError("Unexpected CHL kernel version")
+        elif not isinstance(node, ast.FunctionDef) or node.name not in ("verify_image", "stage_hook", "require_hook"):
+            continue
+        boot.append(ast.get_source_segment(worker, node))
+    if len(boot) != 7:
+        raise BuildError("Incomplete shared boot checks")
+    data = {
+        "_DESKTOP_XML": _DESKTOP_XML, "_USER_XML_SHA256": _USER_XML_SHA256, "_ICON_CSS": _ICON_CSS,
+        "ARCHIVES": dict(sorted(archives.items())), "NATIVE_PIN": _NATIVE_PIN, "EXPECTED_PIN": expected_pin,
+        "DOCUMENTS": {name: hashlib.sha256(docs[name].encode()).hexdigest()
+                      for name in ("installation.txt", "third-party.txt", "choices.json")},
+        "_RC4_POLICY_PINS": _RC4_POLICY_PINS, "_RC4_POLICY": _RC4_POLICY,
+        "_PAM_PINS": _PAM_PINS, "LOCAL_CONFIG": _LOCAL_CONFIG, "AUTH_PINS": _INSTALLED_PINS, "PUBLIC_KEY": key_data,
+        "_RC4_DESKTOP_OWNERS": _RC4_DESKTOP_OWNERS, "_RC4_COMMON_VERSIONS": _RC4_COMMON_VERSIONS,
+        "_RC4_DEFAULT_HASHES": _RC4_DEFAULT_HASHES, "_RC4_DESKTOP": sorted(_RC4_FIXED),
+        "_RC4_DENY": sorted(_RC4_DENY), "CHECK_SOURCE": _source("chl_boot_check.py"),
+        "FSTAB": _source("runtime/fstab.in"), "BOOT_MENU": _source("runtime/limine.conf.in"),
+    }
+    policy = (_rc4_policy_tree, _rc4_user_desktop, _rc4_select, _rc4_prepare_transaction, _reject_integration, _check_distribution,
+              _rc4_index, _rc4_mtree, _rc4_pam_guard, _rc4_desktop_files, _rc1_generated, _rc1_metadata,
+              _rc4_gate, _rc4_audio, _rc4_shutdown, _rc4_gdm_config)
+    parts = [_source("runtime/session.py"), *boot,
+             *(f"{key} = {value!r}" for key, value in data.items()),
+             *(inspect.getsource(function) for function in policy),
+             _installer_tail()]
+    source = "\n\n".join(parts)
+    _validate_installer(source)
+    return source
+
+
+def _validate_installer(source):
+    if not source.startswith("#!/usr/bin/python3.14 -IBS\n") or _NATIVE_QT.decode() not in source:
+        raise BuildError("Unexpected CHL installer entry point")
+    import ast
+
+    # Reject legacy code even if the old entry point and success token match.
+    if not source.startswith(_source("runtime/session.py") + "\n\n") or not source.endswith(_installer_tail()):
+        raise BuildError("Stale installer runtime or workers")
+    names = [node.name for node in ast.parse(source).body if isinstance(node, ast.ClassDef)]
+    for name in ("Session", "Storage", "Packages", "Installer",
+                 *(name for _, classes in _INSTALLER_WORKERS for name in classes)):
+        if names.count(name) != 1:
+            raise BuildError(f"Missing or duplicate installer definition: {name}")
+    compile(source, "hardened-install", "exec")
+
+
+def _check_installer_copy(root, expected, packed=None):
+    """Keep the exact render across overlays and compression, including its embedded data."""
+    relative = "usr/local/sbin/hardened-install"
+    if packed is None:
+        path = root / relative
+        if path.resolve() != path or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o755:
+            raise BuildError("Unsafe staged installer")
+        actual = path.read_bytes()
+    else:
+        actual = subprocess.check_output(["unsquashfs", "-processors", "1", "-cat", packed, relative])
+    if actual != expected:
+        raise BuildError("Installer changed after rendering")
 
 
 def _pam_file(root, key):
@@ -4228,6 +3900,9 @@ def _pam_file(root, key):
     if key == "usr/bin/sudo" and stat.S_IMODE(st.st_mode) != 0o4755:
         raise BuildError("Expected root-owned mode 4755 for sudo")
     return path
+
+
+_SETFILES_SHA256 = "a338787c675c957b438c842e0bb2371c4e77d40ad8f5f23269c6f6b4aec3bbef"
 
 
 def _pam_gate(paths, phase, squashfs=None):
@@ -4277,8 +3952,27 @@ def _pam_gate(paths, phase, squashfs=None):
             if "sudo" in link and str(target.relative_to(root.absolute())) not in _PAM_PINS:
                 raise BuildError(f"Unexpected sudo runtime library: {link}")
             keys[str(target.relative_to(root.absolute()))] = None
+        # policycoreutils 3.12-1 ships restorecon as an applet of setfiles.
+        link = root / "usr/bin/restorecon"
+        binary = _pam_file(root, "usr/bin/setfiles")
+        if (not link.is_symlink() or os.readlink(link) != "setfiles"
+                or (link.lstat().st_uid, link.lstat().st_gid) != (0, 0)
+                or link.resolve(strict=True) != binary
+                or stat.S_IMODE(binary.stat().st_mode) != 0o755
+                or hashlib.sha256(binary.read_bytes()).hexdigest() != _SETFILES_SHA256):
+            raise BuildError("Unverified policycoreutils restorecon applet")
+        report["restorecon_link"] = "setfiles"
+        if squashfs is not None:
+            listing = subprocess.check_output(
+                ["unsquashfs", "-processors", "1", "-lln", str(squashfs), "usr/bin/restorecon"],
+                text=True)
+            if sum(row.startswith("l") and row.split()[1:2] == ["0/0"]
+                   and row.endswith(" squashfs-root/usr/bin/restorecon -> setfiles")
+                   for row in listing.splitlines()) != 1:
+                raise BuildError("Unexpected restorecon link in SquashFS")
+
         for tool in ("sha256sum", "useradd", "userdel", "chpasswd", "setpriv", "findmnt",
-                     "restorecon", "matchpathcon", "getenforce", "python3.14", "env", "id"):
+                     "setfiles", "matchpathcon", "getenforce", "python3.14", "env", "id"):
             key = "usr/bin/" + tool
             if not _pam_file(root, key).stat().st_mode & stat.S_IXUSR:
                 raise BuildError(f"Installer tool is not executable: {key}")
@@ -4331,6 +4025,60 @@ def _restore_pam_helper(root: Path) -> None:
     helper.chmod(0o6755)
     if stat.S_IMODE(helper.stat().st_mode) != 0o6755:
         raise BuildError("Failed to restore unix_chkpwd package mode")
+
+
+def _label_live_root(root: Path, *, final: bool) -> None:
+    """Use the pinned, offline refpolicy and setfiles inside the fresh live root only."""
+    if (root.name != "live-root" or root.resolve() != root or
+            root.parent == Path("/") or not root.is_dir() or root.stat().st_uid):
+        raise BuildError("Unsafe live labeling root")
+    for row in Path("/proc/self/mountinfo").read_text().splitlines():
+        point = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), row.split()[4]))
+        if root in point.parents:
+            raise BuildError(f"Unexpected mount in live root: {point}")
+    policy = _RC4_POLICY
+    fc = _RC4_FC
+    _rc4_policy_tree(root)
+    for key, digest in {"usr/bin/setfiles": _SETFILES_SHA256, **_RC4_POLICY_PINS}.items():
+        if hashlib.sha256(_pam_file(root, key).read_bytes()).hexdigest() != digest:
+            raise BuildError(f"Unreviewed SELinux input: {key}")
+    inputs = {fc, fc + ".homedirs", fc + ".subs_dist"}
+    if final:
+        local = _pam_file(root, fc + ".local")
+        if local.read_text().splitlines() != [
+            "/usr/lib/upowerd\t--\tsystem_u:object_r:devicekit_power_exec_t",
+            "/usr/lib/dconf-service\t--\tsystem_u:object_r:bin_t",
+        ]:
+            raise BuildError("Unexpected live context override")
+        inputs.add(fc + ".local")
+    if {str(x.relative_to(root)) for x in (root / fc).parent.glob("file_contexts*")} != inputs:
+        raise BuildError("Unreviewed live context database or cache")
+    # Do not consult the build host's policy or label any host mounts.
+    cmd = ["chroot", str(root), "/usr/bin/setfiles", "-m", "-E", "-T", "1"]
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+    subprocess.run([*cmd, "-c", "/" + policy, "/" + fc], env=env, check=True)
+    targets = ["/"] if final else ["/" + fc, "/etc/pam.d", "/usr/lib/systemd/user"]
+    for target in targets:
+        path = root / target.lstrip("/")
+        if path.resolve() != path or not path.exists():
+            raise BuildError(f"Invalid live label target: {target}")
+    subprocess.run([*cmd, "/" + fc, *targets], env=env, check=True)
+    changes = subprocess.check_output([*cmd, "-n", "-v", "/" + fc, *targets], env=env)
+    if changes.strip():
+        raise BuildError(f"Live SELinux verification found changes: {changes[:512]!r}")
+    expected = {
+        fc: "file_context_t", "etc/pam.d/system-auth": "etc_t",
+        "usr/lib/systemd/user/gpg-agent.socket": "systemd_user_unit_t",
+    }
+    if final:
+        expected.update({"usr/bin/sudo": "sudo_exec_t", "usr/lib/upowerd": "devicekit_power_exec_t",
+                         "usr/lib/dconf-service": "bin_t"})
+    for key, kind in expected.items():
+        if os.getxattr(_pam_file(root, key), "security.selinux").rstrip(b"\0") != (
+                "system_u:object_r:" + kind).encode():
+            raise BuildError(f"Live SELinux label mismatch: {key}")
+    print("Live SELinux labels verified:", "final" if final else "service and PAM inputs")
+
 
 
 def apply_xfce_services(root: Path, *, base: Path | None = None) -> None:
@@ -4409,37 +4157,40 @@ ExecStart=/usr/bin/true
 
 
 
+# === Live desktop provisioning (never applied to the installed account) ===
+def _configure_live_account(root: Path) -> None:
+    """Configure only the staged live account, without starting a login shell."""
+    if not root.is_absolute() or root == Path("/") or root.resolve(strict=True) != root:
+        raise BuildError(f"Unsafe live account root: {root}")
+
+    # Fix: a login shell evaluates profile scripts before any account checks.
+    # Preserve the original account/group policy with literal chroot arguments.
+    def target(*args: str, probe: bool = False):
+        return run(["chroot", root, "/usr/bin/env", "-i", "PATH=/usr/bin:/usr/sbin",
+                    "HOME=/root", "LC_ALL=C", *args], capture=probe, check=not probe)
+
+    def exists(database: str, name: str) -> bool:
+        status = target("/usr/bin/getent", database, name, probe=True).returncode
+        if status not in (0, 2):
+            raise BuildError(f"Failed live {database} lookup for {name}: {status}")
+        return status == 0
+
+    target("/usr/bin/test", "-x", "/usr/bin/fish")
+    target("/usr/bin/test", "-x", "/usr/bin/nano")
+    if not exists("passwd", "hardened"):
+        target("/usr/bin/useradd", "-m", "-U", "-u", "1000", "-c",
+               "Corbett's Hardened Linux Live User", "hardened")
+    target("/usr/bin/usermod", "-s", "/usr/bin/fish", "hardened")
+    for group in ("wheel", "video", "audio", "input", "storage", "network", "lp", "optical"):
+        if exists("group", group):
+            target("/usr/bin/usermod", "-a", "-G", group, "hardened")
+
+
+
 def _configure_hardened_live_desktop(root: Path, public_build: bool = False) -> None:
     # Both public and local builds use the same password-free live account.
     _register_live_shells(root)
-    account_script = (
-        "set -eu\n"
-        "\n"
-        "if ! id hardened >/dev/null 2>&1; then\n"
-        "    useradd -m -U -u 1000 -c \"Corbett's Hardened Linux Live User\" hardened\n"
-        "fi\n"
-        "\n"
-        "if [ ! -x /usr/bin/zsh ]; then\n"
-        "    echo 'FATAL: /usr/bin/zsh missing from image' >&2\n"
-        "    exit 1\n"
-        "fi\n"
-        "\n"
-        "usermod -s /usr/bin/zsh hardened\n"
-        "for group in wheel video audio input storage network lp optical; do\n"
-        "    if getent group \"$group\" >/dev/null 2>&1; then\n"
-        "        usermod -a -G \"$group\" hardened\n"
-        "    fi\n"
-        "done\n"
-        "\n"
-    )
-
-    run([
-        "chroot",
-        root,
-        "/bin/bash",
-        "-lc",
-        account_script,
-    ])
+    _configure_live_account(root)
 
     write_text(
         root / "etc/sddm.conf.d/10-hardened-live.conf",
@@ -4472,18 +4223,7 @@ def _configure_hardened_live_desktop(root: Path, public_build: bool = False) -> 
 
     write_text(
         root / "usr/local/libexec/hardened-sddm-xsetup",
-        "#!/bin/sh\n"
-        "export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1\n"
-        "export QT_ACCESSIBILITY=1\n"
-        "\n"
-        "if command -v xkbset >/dev/null 2>&1; then\n"
-        "    xkbset sticky -twokey latchlock "
-        ">/dev/null 2>&1 || true\n"
-        "    xkbset exp 64 =sticky "
-        ">/dev/null 2>&1 || true\n"
-        "fi\n"
-        "\n"
-        "exit 0\n",
+        _source("runtime/sddm-xsetup.sh"),
         0o755,
     )
 
@@ -4491,10 +4231,6 @@ def _configure_hardened_live_desktop(root: Path, public_build: bool = False) -> 
     home = root / "home/hardened"
     config = home / ".config"
     config.mkdir(parents=True, exist_ok=True)
-
-    zshrc = home / ".zshrc"
-    if not zshrc.exists() and not zshrc.is_symlink():
-        copy_file(root / "etc/skel/.zshrc", zshrc)
 
     # Ensure new users get diagnostic log files in their home by default.
     # These are intentionally small/empty markers that session helpers append to
@@ -4513,6 +4249,7 @@ def _configure_hardened_live_desktop(root: Path, public_build: bool = False) -> 
         "/home/hardened",
     ])
 
+    _rc4_user_desktop(home, create=True)
     print("LIVE LOGIN READY: hardened autologin, no live passwords")
 
     print("Accessibility startup requires independent live and installed session tests.")
@@ -4583,21 +4320,7 @@ def _configure_hardened_pacman_repos(root: Path) -> None:
     # step and may require network access/chroot privileges when invoked.
     write_text(
         root / "usr/local/bin/hardened-enable-blackarch",
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        "echo \"Enabling BlackArch repo and keyring (best-effort, non-interactive).\"\n"
-        "if ! command -v pacman >/dev/null 2>&1; then\n"
-        "  echo \"pacman not found in this environment; run this inside an installed system or chroot with network access.\" >&2\n"
-        "  exit 1\n"
-        "fi\n"
-        "tmpdir=$(mktemp -d)\n"
-        "cd \"$tmpdir\" || exit 1\n"
-        "curl -fLO https://blackarch.org/keyring/blackarch-keyring.pkg.tar.xz || { echo \"Could not fetch BlackArch keyring\" >&2; exit 1; }\n"
-        "pacman -Sy --noconfirm --needed archlinux-keyring gnupg curl || true\n"
-        "pacman -U --noconfirm ./blackarch-keyring.pkg.tar.xz || true\n"
-        "pacman-key --init || true\n"
-        "pacman-key --populate archlinux || true\n"
-        "echo \"BlackArch helper completed; verify the key via https://blackarch.org before trusting packages.\"\n",
+        _source("runtime/enable-blackarch.bash"),
         0o755,
     )
 
@@ -4711,46 +4434,14 @@ def _configure_hardened_plymouth(root: Path, artwork_dir: Path) -> None:
     write_text(
         root
         / "usr/local/libexec/hardened-plymouth-start",
-        "#!/bin/sh\n"
-        "set -u\n"
-        "\n"
-        "[ -x /usr/bin/plymouthd ] || exit 0\n"
-        "[ -x /usr/bin/plymouth ] || exit 0\n"
-        "\n"
-        "mkdir -p /run/plymouth\n"
-        "\n"
-        "if [ -s /run/plymouth/pid ]; then\n"
-        "    pid=$(cat /run/plymouth/pid "
-        "2>/dev/null || true)\n"
-        "    [ -n \"$pid\" ] "
-        "&& kill -0 \"$pid\" 2>/dev/null "
-        "&& exit 0\n"
-        "fi\n"
-        "\n"
-        "/usr/bin/plymouthd "
-        "--mode=boot "
-        "--pid-file=/run/plymouth/pid "
-        ">/dev/null 2>&1 || exit 0\n"
-        "\n"
-        "/usr/bin/plymouth show-splash "
-        ">/dev/null 2>&1 || true\n"
-        "\n"
-        "/usr/bin/plymouth display-message "
-        "--text=\"Starting Corbett's Hardened Linux\" "
-        ">/dev/null 2>&1 || true\n"
-        "\n"
-        "exit 0\n",
+        _source("runtime/plymouth-start.sh"),
         0o755,
     )
 
     write_text(
         root
         / "usr/local/libexec/hardened-plymouth-quit",
-        "#!/bin/sh\n"
-        "[ -x /usr/bin/plymouth ] || exit 0\n"
-        "/usr/bin/plymouth quit "
-        ">/dev/null 2>&1 || true\n"
-        "exit 0\n",
+        _source("runtime/plymouth-quit.sh"),
         0o755,
     )
 
@@ -5006,6 +4697,21 @@ def _validate_live_sudoers(root: Path) -> None:
     subprocess.run(["/usr/bin/visudo", "-c", "-f", "-"], text=True, input=syntax, check=True)
 
 
+def _rc1_package_dirs(root):
+    db = root / "var/lib/pacman/local"
+    if db.resolve() != db or db.samefile("/var/lib/pacman/local"):
+        raise BuildError("Unsafe ALPM directory index")
+    result = set()
+    for record in db.glob("*/files"):
+        if record.resolve() != record or not record.is_file():
+            raise BuildError("Redirected ALPM directory list")
+        result.update(row[:-1] for row in record.read_text().splitlines()
+                      if row.startswith("usr/") and row.endswith("/"))
+    if "usr/bin" not in result:
+        raise BuildError("Missing ALPM directory inventory")
+    return result
+
+
 def _configure_hardened_wayland_login(root: Path) -> None:
     # Replace the Plasma live session with the audited Xfce stage.
     #
@@ -5058,13 +4764,11 @@ def _configure_hardened_wayland_login(root: Path) -> None:
     for relative in (*_RC4_DESKTOP_OWNERS, "usr/bin/xfconf-query", "usr/bin/xfce4-session",
                      "usr/bin/xfce4-settings-manager", "usr/bin/xfdesktop", "usr/bin/xfwm4",
                      "usr/bin/upower", "usr/share/xsessions/xfce.desktop", "usr/lib/libgtk-layer-shell.so.0",
-                     "usr/lib/libwnck-3.so.0", "usr/bin/sudo", "usr/bin/zsh", "usr/lib/libutempter.so.0",
+                     "usr/lib/libwnck-3.so.0", "usr/bin/sudo", "usr/bin/fish", "usr/bin/nano", "usr/lib/libutempter.so.0",
                      "usr/bin/pacman", "usr/lib/libnotify.so.4", "usr/lib/ld-linux-x86-64.so.2",
                      "usr/lib/libz.so.1"):
         if not (root / relative).is_file():
             raise BuildError(f"Required provisioned XFCE component is missing: /{relative}")
-    if not (xfce_stage / "etc/skel/.zshrc").is_file() and not (root / "etc/skel/.zshrc").is_file():
-        raise BuildError("Missing Zsh skeleton")
 
     staged_la = list(xfce_stage.rglob("*.la"))
     if staged_la:
@@ -5207,6 +4911,8 @@ def _configure_hardened_wayland_login(root: Path) -> None:
         "usr/bin/firefox",
         "usr/bin/chromium",
         "usr/bin/konsole",
+        "usr/bin/fish",
+        "usr/bin/nano",
         "usr/bin/zsh",
         "usr/bin/snapper",
         "usr/bin/snapperd",
@@ -5236,6 +4942,7 @@ def _configure_hardened_wayland_login(root: Path) -> None:
         "usr/share/icons/hicolor/128x128/apps/hardened-start.png",
         "usr/share/icons/hicolor/256x256/apps/hardened-start.png",
         "etc/skel",
+        "etc/fish",
         "etc/zsh",
         "etc/shells",
     )
@@ -5345,8 +5052,13 @@ def _configure_hardened_wayland_login(root: Path) -> None:
         reverse=True,
     )
 
+    # _rc4_index indexes non-directories only. Protect empty ALPM
+    # directories independently so KDE exclusions cannot break pacman -Qk.
+    package_dirs = _rc1_package_dirs(root)
     for source_dir in source_directories:
         destination_dir = root / "usr" / source_dir.relative_to(resolved_kde_prefix)
+        if str(destination_dir.relative_to(root)) in package_dirs or destination_dir.resolve() != destination_dir:
+            continue
         try:
             destination_dir.rmdir()
         except (FileNotFoundError, OSError):
@@ -5672,7 +5384,32 @@ def _strip_stray_developer_content(paths: BuildPaths) -> None:
         )
 
 
-def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
+def _rc1_sbin(root, files):
+    """Restore only the registered link from the already authenticated native archive."""
+    import gzip
+    name = "filesystem-2025.10.12-1"
+    packages = [p for p in files if p.name == name + "-any.pkg.tar.zst"]
+    link = root / "usr/sbin"
+    rec = root / "var/lib/pacman/local" / name
+    if (len(packages) != 1 or rec.resolve() != rec or link.parent.resolve() != link.parent
+            or (root / "usr/bin").resolve() != root / "usr/bin" or not (root / "usr/bin").is_dir()
+            or os.path.lexists(link) or not (rec / "mtree").is_file() or (rec / "mtree").is_symlink()):
+        raise BuildError("Unsafe filesystem link input")
+    archive = packages[0]
+    if (archive.resolve() != archive or hashlib.sha256(archive.read_bytes()).hexdigest() !=
+            "6b6c3fee7432204840d3b6afc9bc1a68c28f591a47fb220071715c40cca956df"):
+        raise BuildError("Unexpected filesystem package")
+    data = gzip.decompress(subprocess.check_output(["bsdtar", "-xOf", archive, ".MTREE"]))
+    if (gzip.decompress((rec / "mtree").read_bytes()) != data or
+            dict(_rc4_mtree(data))["usr/sbin"].get("link") != "bin"):
+        raise BuildError("Mismatch between filesystem package and registered link")
+    run(["bsdtar", "-xkpf", archive, "-C", root, "usr/sbin"])
+    if not link.is_symlink() or os.readlink(link) != "bin" or (link.lstat().st_uid, link.lstat().st_gid) != (0, 0):
+        raise BuildError("Invalid filesystem usr/sbin link")
+
+
+# === Live root assembly, validation and overlays ===
+def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> bytes:
 
 
 
@@ -5684,7 +5421,9 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
     files, _ = _native_bundle(_NATIVE_DIR, kver, _NATIVE_PIN)
     common, owned = _rc4_live_plan(paths.runtime_root, xfce, files)
     _rc4_rsync(paths.live_root, paths.runtime_root, owned)
+    _rc1_sbin(paths.live_root, files)
     _chl_alpm_install(paths.live_root, common, paths.kernel_artifacts / f"initramfs-{kver}.img.zst")
+    _rc1_restrict_shadow(paths.live_root)
 
     # Found via a real question on 2026-08-03: runtime_root is a snapshot of
     # an actual live development system, not a blank template. That means
@@ -5715,18 +5454,15 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
         f"MANIFEST_URL={shlex.quote(config_repo)}\n",
         0o600,
     )
-    installer = INSTALLER_SCRIPT.replace("__KVER__", shlex.quote(kver))
     expected_pin, optional = _stage_native(paths.live_root, kver)
     archives, docs = optional
-    installer = installer.replace("__ARCHIVE_MAP__", repr(archives))
-    installer = installer.replace("__PROTECTED__", repr(sorted(_RC4_FIXED)))
-    installer = installer.replace("__FORBIDDEN__", repr(sorted(_RC4_DENY)))
-    installer = installer.replace("__TRANSACTION_FUNCTION__", inspect.getsource(_rc4_prepare_transaction))
-    installer = installer.replace("__SELECTION_FUNCTION__", inspect.getsource(_rc4_select))
-    for token, name in (("__NOTICE_SHA__", "installation.txt"), ("__LICENSE_SHA__", "third-party.txt"),
-                        ("__CHOICES_SHA__", "choices.json")):
-        installer = installer.replace(token, hashlib.sha256(docs[name].encode()).hexdigest())
-    installer = installer.replace("__NATIVE_PIN__", _NATIVE_PIN).replace("__EXPECTED_PIN__", expected_pin)
+    dev_key = Path(__file__).resolve().parents[2] / "keys/chl-development.asc"
+    if dev_key.resolve() != dev_key or not dev_key.is_file():
+        raise BuildError("Missing or redirected CHL development public key")
+    key_data = dev_key.read_bytes()
+    if hashlib.sha256(key_data).hexdigest() != "5639e5897e659ea3606f57401d8d9049ecd164c94ae1014f5ccf92282b6877a2":
+        raise BuildError("Unreviewed CHL development public key")
+    installer = _render_installer(kver, expected_pin, archives, docs, key_data)
     updater = UPDATE_SCRIPT
     write_text(paths.live_root / "usr/local/sbin/hardened-install", installer, 0o755)
     write_text(paths.live_root / "usr/local/sbin/hardened-update", updater, 0o755)
@@ -5754,16 +5490,8 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
     # first cleanup pass already ran. See _strip_stray_developer_content.
     _strip_stray_developer_content(paths)
 
-    # Found via real, live testing on 2026-08-08: sudo's setuid regression
-    # (fixed earlier, scoped only to xfce_stage) turned out to be one
-    # instance of a broader, systemic pattern -- chsh, mount, passwd, and
-    # su were all ALSO found missing their setuid bit, and all four of
-    # them live in runtime_root (xorg-source-stage), a completely
-    # different source tree than xfce_stage. The earlier sudo-only check
-    # never would have caught these, since it only ever inspected
-    # xfce_stage. This runs against the final MERGED live_root instead,
-    # after every overlay has completed, so it catches this class of bug
-    # regardless of which source tree a given binary originated from.
+    # Require signed-package privilege metadata. Never add privilege to an
+    # arbitrary file by name. The native transaction supplies these binaries.
     setuid_required_binaries = (
         "usr/bin/sudo",
         "usr/bin/chsh",
@@ -5775,43 +5503,17 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
         "usr/bin/newgrp",
         "usr/bin/gpasswd",
     )
-    setuid_fixed = []
+    owners, versions = _rc4_index(paths.live_root)
     for relative in setuid_required_binaries:
         candidate = paths.live_root / relative
-        if not candidate.exists():
-            continue
-        before_stat = candidate.stat()
-        already_correct = (
-            before_stat.st_uid == 0
-            and before_stat.st_gid == 0
-            and bool(before_stat.st_mode & 0o4000)
-        )
-        os.chown(candidate, 0, 0)
-        candidate.chmod(0o4755)
-        after_stat = candidate.stat()
-        if (
-            after_stat.st_uid != 0
-            or after_stat.st_gid != 0
-            or not (after_stat.st_mode & 0o4000)
-        ):
-            raise BuildError(
-                "Failed to enforce root ownership and setuid bit on "
-                f"{relative} after attempting the fix: {candidate}"
-            )
-        if not already_correct:
-            setuid_fixed.append(relative)
-
-    if setuid_fixed:
-        print(
-            f"XFCE CHECKPOINT: setuid bit was missing and has been "
-            f"enforced on: {setuid_fixed}",
-            flush=True,
-        )
-    print(
-        "XFCE CHECKPOINT: setuid enforcement verified on final live_root "
-        f"for all present binaries in: {list(setuid_required_binaries)}",
-        flush=True,
-    )
+        provider = ("sudo" if relative == "usr/bin/sudo" else "shadow" if
+                    relative in ("usr/bin/passwd", "usr/bin/gpasswd") else "util-linux")
+        if owners.get(relative) != provider or candidate.resolve() != candidate or not candidate.is_file():
+            raise BuildError("Missing authorized live helper: " + relative)
+        meta = candidate.lstat()
+        if (meta.st_uid, meta.st_gid, stat.S_IMODE(meta.st_mode)) != (0, 0, 0o4755):
+            raise BuildError("Missing package-provided privilege: " + relative)
+    print("Verified privileged live helpers without adding privilege", flush=True)
 
     _repair_hardened_wayland_runtime(paths.live_root)
     _configure_hardened_drm_trace(paths.live_root, cfg.release_channel)
@@ -5837,7 +5539,7 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
     _check_pacman_runtime(paths.live_root)
     _install_live_packages(paths.live_root, LIVE_PACKAGES)
     _rc4_pam_guard(paths.live_root, create=True)
-    # The XFCE stage supplies Zsh and its skeleton, and ships stock os-release.
+    # Set the live shell only after the signed Fish package is present.
     _configure_hardened_live_desktop(paths.live_root, cfg.public_build)
     release = os_release(cfg.version, cfg.repo_url)
     write_text(paths.live_root / "usr/lib/os-release", release)
@@ -5908,13 +5610,61 @@ def prepare_live_root(paths: BuildPaths, cfg: BuildConfig, kver: str) -> None:
         os.symlink("../run/systemd/resolve/stub-resolv.conf", resolv)
 
     # Syntax-check scripts before packing them.
-    run(["bash", "-n", paths.live_root / "usr/local/sbin/hardened-install"])
-    run(["bash", "-n", paths.live_root / "usr/local/sbin/hardened-update"])
-    run(["bash", "-n", paths.live_root / "usr/local/sbin/hardened-verify"])
+    # Parse target scripts without running them. No shell interprets host build commands.
+    _validate_installer((paths.live_root / "usr/local/sbin/hardened-install").read_text())
+    run(["/usr/bin/bash", "-n", paths.live_root / "usr/local/sbin/hardened-update"], env={"PATH": "/usr/bin:/bin"})
+    run(["/usr/bin/bash", "-n", paths.live_root / "usr/local/sbin/hardened-verify"], env={"PATH": "/usr/bin:/bin"})
     if (paths.live_root / "usr/local/libexec/hardened-drm-trace").exists():
-        run(["bash", "-n", paths.live_root / "usr/local/libexec/hardened-drm-trace"])
+        run(["/usr/bin/bash", "-n", paths.live_root / "usr/local/libexec/hardened-drm-trace"], env={"PATH": "/usr/bin:/bin"})
     if os.path.lexists(paths.live_root / "usr/bin/startxfce4.real"):
         raise BuildError("Unreviewed XFCE session wrapper")
+    expected = installer.encode("utf-8")
+    _check_installer_copy(paths.live_root, expected)
+    return expected
+
+
+# === Early boot image assembly ===
+def _pack_live_initramfs(root: Path, output: Path) -> None:
+    """Stream NUL-delimited names into newc and zstd without a shell or staging archive."""
+    # Fix: preserve pipefail for every producer. Close each parent copy of a
+    # pipe immediately so a downstream error cannot leave a producer blocked.
+    commands = (["find", ".", "-print0"],
+                ["cpio", "--null", "-o", "--format=newc", "--owner=0:0"],
+                ["zstd", "-T2", "-19", "-c"])
+    with output.open("xb") as archive:
+        with subprocess.Popen(commands[0], cwd=root, stdout=subprocess.PIPE) as names:
+            try:
+                writer = subprocess.Popen(commands[1], cwd=root, stdin=names.stdout,
+                                          stdout=subprocess.PIPE)
+            finally:
+                names.stdout.close()
+            with writer:
+                try:
+                    packed = subprocess.run(commands[2], cwd=root, stdin=writer.stdout,
+                                            stdout=archive, check=False)
+                finally:
+                    writer.stdout.close()
+    statuses = (names.returncode, writer.returncode, packed.returncode)
+    errors = [f"{cmd[0]} exited {code}" for cmd, code in zip(commands, statuses) if code]
+    if errors:
+        raise BuildError("Initramfs pipeline failed: " + ", ".join(errors))
+
+
+
+
+def _live_init(volume_label: str, channel: str) -> str:
+    """Render the Toybox-only first boot stage. Python is unavailable before switch_root."""
+    # Fix: keep stable release rescue behavior independent of changes to
+    # indentation or quoting in the guest shell template.
+    stable = channel == "stable"
+    handoff = ("# Pre-handoff rescue shell is disabled for stable releases."
+               if stable else _source("runtime/debug-handoff.sh.in").removesuffix("\n"))
+    init = (LIVE_INIT.replace("__ISO_LABEL__", volume_label)
+            .replace("__DEBUG_ENABLED__", "0" if stable else "1")
+            .replace("__DEBUG_HANDOFF__", handoff))
+    if stable and ("exec sh" in init or "DEBUG_SHELL=1" in init):
+        raise BuildError("Stable live initramfs still contains a rescue shell path")
+    return init
 
 
 def prepare_live_initramfs(paths: BuildPaths, cfg: BuildConfig) -> None:
@@ -5925,33 +5675,11 @@ def prepare_live_initramfs(paths: BuildPaths, cfg: BuildConfig) -> None:
     run(["rsync", "-aHAX", "--delete", f"{base}/", f"{paths.initramfs_root}/"])
     _stage_hardened_plymouth(paths.live_root, paths.initramfs_root)
     ensure_toybox_applets(paths.initramfs_root)
-    init_script = LIVE_INIT.replace("__ISO_LABEL__", cfg.volume_label)
-    if cfg.release_channel == "stable":
-        init_script = init_script.replace(
-            "hardened.debug=1) DEBUG_SHELL=1 ;;",
-            "hardened.debug=1) DEBUG_SHELL=0 ;;",
-        )
-        init_script = init_script.replace(
-            "rd.shell|rd.shell=1) DEBUG_SHELL=1 ;;",
-            "rd.shell|rd.shell=1) DEBUG_SHELL=0 ;;",
-        )
-        init_script = init_script.replace(
-            'if [ "$DEBUG_SHELL" -eq 1 ]; then\n'
-            '    log "debug shell requested; type exit to continue into systemd"\n'
-            "    sh\n"
-            "fi",
-            "# Pre-handoff rescue shell is disabled for stable releases.",
-        )
-        if "exec sh" in init_script:
-            raise BuildError("Stable live initramfs still contains an exec sh path")
+    init_script = _live_init(cfg.volume_label, cfg.release_channel)
     write_text(paths.initramfs_root / "init", init_script, 0o755)
-    run(["sh", "-n", paths.initramfs_root / "init"])
+    run(["/usr/bin/sh", "-n", paths.initramfs_root / "init"], env={"PATH": "/usr/bin:/bin"})
 
-    cmd = (
-        "find . -print0 | cpio --null -o --format=newc --owner=0:0 "
-        f"| zstd -T2 -19 -f -o {shlex.quote(str(paths.live_initrd))}"
-    )
-    run(["bash", "-o", "pipefail", "-c", cmd], cwd=paths.initramfs_root)
+    _pack_live_initramfs(paths.initramfs_root, paths.live_initrd)
     run(["zstd", "-t", paths.live_initrd])
 
 
@@ -6035,6 +5763,7 @@ def find_limine_background(theme_dir: Path) -> Path:
     )
 
 
+# === EFI payload staging and boot configuration ===
 def prepare_esp(paths: BuildPaths, cfg: BuildConfig, kver: str, kernel: Path, installed_initrd: Path) -> None:
     print("\n== Preparing source-built Limine ESP ==")
     efi_boot = paths.esp_root / "EFI/BOOT"
@@ -6067,6 +5796,7 @@ def prepare_esp(paths: BuildPaths, cfg: BuildConfig, kver: str, kernel: Path, in
     shutil.copytree(paths.esp_root / "EFI", live_efi, symlinks=True)
 
 
+# === SquashFS and optical media creation ===
 def build_squashfs(paths: BuildPaths, cfg: BuildConfig) -> Path:
     # Leave ALPM package groups, permissions and file capabilities intact.
     # Live-home ownership is the sole recursive exception.
@@ -6083,6 +5813,7 @@ def build_squashfs(paths: BuildPaths, cfg: BuildConfig) -> Path:
         if not records or any(row.split(":")[1:2] != ["!"] for row in records):
             raise BuildError(f"Unexpected live password field in {name}")
     _restore_pam_helper(paths.live_root)
+    _label_live_root(paths.live_root, final=True)
     _pam_gate(paths, "final")
     _chl_alpm_gate(paths.live_root)
     _distribution_gate(paths.live_root)
@@ -6171,11 +5902,9 @@ def build_iso(paths: BuildPaths, cfg: BuildConfig, kver: str, rootfs_sfs: Path) 
             "-e",
             "boot/efiboot.img",
             "-no-emul-boot",
-            "-append_partition",
-            "2",
-            "0xef",
-            paths.esp_image,
-            "-appended_part_as_gpt",
+            # Keep the optical and GPT EFI start offsets identical for Limine.
+            "-efi-boot-part",
+            "--efi-boot-image",
             paths.iso_root,
         ]
     )
@@ -6295,6 +6024,7 @@ def build_paths(args: argparse.Namespace) -> BuildPaths:
     )
 
 
+# === Input verification before privileged build stages ===
 def validate_inputs(paths: BuildPaths, cfg: BuildConfig, kver: str) -> tuple[Path, Path]:
     try:
         for package in LIVE_PACKAGES:
@@ -6441,7 +6171,7 @@ def _patch_hardened_live_backends(root: Path) -> None:
         update.write_text(data, encoding="utf-8", errors="surrogateescape")
         update.chmod(0o755)
 
-    run(["bash", "-n", root / "usr/local/sbin/hardened-install"])
+    _validate_installer((root / "usr/local/sbin/hardened-install").read_text())
 
 
 def install_hardened_qt_security_payload(live_root: Path, cfg: BuildConfig) -> None:
@@ -6462,7 +6192,26 @@ def install_hardened_qt_security_payload(live_root: Path, cfg: BuildConfig) -> N
     for top in ("usr", "etc"):
         source = payload / top
         if source.exists():
-            shutil.copytree(source, live_root / top, dirs_exist_ok=True, symlinks=True)
+            def keep_owned(folder, names):
+                managed = {
+                    "usr/local/sbin": {"hardened-qt-launch", "hardened-recovery-console", "hardened-verify-media"},
+                    "usr/lib/systemd/system": {"hardened-installer-qt.service", "hardened-update-qt.service",
+                                               "hardened-recovery.service"},
+                }
+                subdir = Path(folder).relative_to(payload).as_posix()
+                skip = managed.get(subdir, set()).intersection(names)
+                for name in skip:
+                    dst = live_root / subdir / name
+                    src = Path(folder) / name
+                    if (dst.resolve() != dst or src.resolve() != src or not dst.is_file()
+                            or src.read_bytes() != dst.read_bytes()):
+                        raise BuildError(f"Qt overlay differs from signed helper: {dst}")
+                # The Qt payload owns the frontend only. Never copy a bundled
+                # installer over the freshly rendered, pinned Python backend.
+                if subdir == "usr/local/sbin" and "hardened-install" in names:
+                    skip.add("hardened-install")
+                return skip
+            shutil.copytree(source, live_root / top, dirs_exist_ok=True, symlinks=True, ignore=keep_owned)
 
     update_url = cfg.repo_url or ""
     if update_url and not update_url.lower().startswith("https://"):
@@ -6495,6 +6244,7 @@ def verify_iso_sha512(output: Path) -> None:
     print(f"ISO SHA-512 VERIFIED: {output}")
 
 
+# === Build entry point and reporting ===
 def main() -> int:
     args = parse_args()
     paths = build_paths(args)
@@ -6532,15 +6282,19 @@ def main() -> int:
         paths.iso_root.mkdir(parents=True)
         paths.esp_root.mkdir(parents=True)
 
-        prepare_live_root(paths, cfg, kver)
+        installer = prepare_live_root(paths, cfg, kver)
         install_hardened_qt_security_payload(paths.live_root, cfg)
+        _check_installer_copy(paths.live_root, installer)
+        _label_live_root(paths.live_root, final=False)
         apply_xfce_services(paths.live_root)
         _pam_gate(paths, "stage")
         _chl_alpm_gate(paths.live_root)
         prepare_live_initramfs(paths, cfg)
         prepare_esp(paths, cfg, kver, kernel, installed_initrd)
         _check_qt_abi(paths.live_root / "usr/local/bin/hardened-live-qt", paths.live_root)
+        _check_installer_copy(paths.live_root, installer)
         rootfs_sfs = build_squashfs(paths, cfg)
+        _check_installer_copy(paths.live_root, installer, packed=rootfs_sfs)
         make_esp_image(paths)
         build_iso(paths, cfg, kver, rootfs_sfs)
         verify_iso_sha512(paths.output)

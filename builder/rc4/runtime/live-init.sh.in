@@ -1,0 +1,274 @@
+#!/bin/sh
+# CHL physical-hardware-safe live-media initramfs.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+
+mkdir -p /proc /sys /dev /dev/pts /run /newroot
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /run /newroot
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run 2>/dev/null || true
+
+BASE=/run/hardened-live
+LOG=$BASE/early-init.log
+MEDIA_MNT=$BASE/medium
+LOWER=$BASE/lower
+RW=$BASE/rw
+mkdir -p "$BASE" "$MEDIA_MNT" "$LOWER" "$RW" /newroot
+: > "$LOG"
+
+log() {
+    echo "[hardened-init] $*"
+    echo "[hardened-init] $*" >> "$LOG" 2>/dev/null || true
+}
+
+show_diagnostics() {
+    echo
+    echo "===== /proc/cmdline ====="
+    cat /proc/cmdline 2>/dev/null || true
+    echo
+    echo "===== /proc/filesystems ====="
+    cat /proc/filesystems 2>/dev/null || true
+    echo
+    echo "===== blkid ====="
+    blkid 2>/dev/null || true
+    echo
+    echo "===== candidate block devices ====="
+    for dev in \
+        /dev/disk/by-label/* \
+        /dev/sd[a-z][0-9]* /dev/sd[a-z] \
+        /dev/nvme[0-9]n[0-9]p[0-9]* /dev/nvme[0-9]n[0-9] \
+        /dev/mmcblk[0-9]p[0-9]* /dev/mmcblk[0-9] \
+        /dev/vd[a-z][0-9]* /dev/vd[a-z] \
+        /dev/xvd[a-z][0-9]* /dev/xvd[a-z] \
+        /dev/sr[0-9] /dev/cdrom
+    do
+        [ -e "$dev" ] && echo "$dev"
+    done
+    if command -v dmesg >/dev/null 2>&1; then
+        echo
+        echo "===== recent kernel messages ====="
+        if command -v tail >/dev/null 2>&1; then
+            dmesg 2>/dev/null | tail -n 120
+        else
+            dmesg 2>/dev/null
+        fi
+    fi
+}
+
+fail() {
+    if [ "${PLYMOUTH_ACTIVE:-0}" -eq 1 ] && [ -x /usr/bin/plymouth ]; then
+        /usr/bin/plymouth quit >/dev/null 2>&1 || true
+    fi
+    log "FATAL: $*"
+    show_diagnostics
+    echo
+    echo "Early boot failed; rebooting."
+    echo "Early-boot log: $LOG"
+    sleep 8; reboot -f
+}
+
+ISO_LABEL="__ISO_LABEL__"
+MODE="live"
+MEDIA_HINT=""
+WAIT_SECONDS=120
+DEBUG_SHELL=0
+PLYMOUTH_ACTIVE=0
+
+for word in $(cat /proc/cmdline 2>/dev/null); do
+    case "$word" in
+        iso_label=*) ISO_LABEL="${word#iso_label=}" ;;
+        hardened.label=*) ISO_LABEL="${word#hardened.label=}" ;;
+        hardened.media=*) MEDIA_HINT="${word#hardened.media=}" ;;
+        hardened.mode=*) MODE="${word#hardened.mode=}" ;;
+        hardened.wait=*) WAIT_SECONDS="${word#hardened.wait=}" ;;
+        hardened.debug=1) DEBUG_SHELL=__DEBUG_ENABLED__ ;;
+        rd.shell|rd.shell=1) DEBUG_SHELL=__DEBUG_ENABLED__ ;;
+    esac
+done
+
+if [ "$MODE" = "live" ] || \
+   [ "$MODE" = "install" ] || \
+   [ "$MODE" = "update" ]; then
+
+    case " $(cat /proc/cmdline 2>/dev/null) " in
+        *" splash "*)
+            if [ -x /usr/bin/plymouthd ] && \
+               [ -x /usr/bin/plymouth ]; then
+
+                mkdir -p /run/plymouth
+
+                /usr/bin/plymouthd \
+                    --mode=boot \
+                    --pid-file=/run/plymouth/pid \
+                    >/dev/null 2>&1 || true
+
+                /usr/bin/plymouth show-splash \
+                    >/dev/null 2>&1 || true
+
+                /usr/bin/plymouth display-message \
+                    --text="Starting Corbett's Hardened Linux" \
+                    >/dev/null 2>&1 || true
+
+                PLYMOUTH_ACTIVE=1
+            fi
+            ;;
+    esac
+fi
+
+case "$WAIT_SECONDS" in
+    ''|*[!0-9]*) WAIT_SECONDS=120 ;;
+esac
+
+log "starting physical-media discovery"
+log "label=$ISO_LABEL mode=$MODE wait=${WAIT_SECONDS}s"
+[ -n "$MEDIA_HINT" ] && log "explicit media hint=$MEDIA_HINT"
+
+# Ask Toybox mdev to rescan hardware when that applet is available.
+if command -v mdev >/dev/null 2>&1; then
+    echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true
+    mdev -s >> "$LOG" 2>&1 || true
+elif [ -x /bin/toybox ]; then
+    /bin/toybox mdev -s >> "$LOG" 2>&1 || true
+fi
+
+MEDIUM=""
+SFS=""
+
+try_medium() {
+    dev="$1"
+    [ -n "$dev" ] || return 1
+    [ -b "$dev" ] || return 1
+
+    umount "$MEDIA_MNT" >/dev/null 2>&1 || true
+
+    # DD-written hybrid media normally mounts as ISO9660. The automatic
+    # fallback also handles firmware layouts exposing the files on a partition.
+    if mount -t iso9660 -o ro "$dev" "$MEDIA_MNT" >> "$LOG" 2>&1 || \
+       mount -o ro "$dev" "$MEDIA_MNT" >> "$LOG" 2>&1
+    then
+        if [ -f "$MEDIA_MNT/hardened/rootfs.sfs" ]; then
+            MEDIUM="$dev"
+            SFS="$MEDIA_MNT/hardened/rootfs.sfs"
+            log "live medium found on $MEDIUM"
+            return 0
+        fi
+        umount "$MEDIA_MNT" >/dev/null 2>&1 || true
+    fi
+    return 1
+}
+
+scan_media_once() {
+    # Highest-confidence paths first.
+    [ -n "$MEDIA_HINT" ] && try_medium "$MEDIA_HINT" && return 0
+
+    LABEL_PATH="/dev/disk/by-label/$ISO_LABEL"
+    [ -e "$LABEL_PATH" ] && try_medium "$LABEL_PATH" && return 0
+
+    LABEL_DEVICE=$(blkid -L "$ISO_LABEL" 2>/dev/null | head -n 1)
+    [ -n "$LABEL_DEVICE" ] && try_medium "$LABEL_DEVICE" && return 0
+
+    # Partitions first, then whole devices. Optical devices are last so an
+    # empty sr0 cannot distract from the USB stick.
+    for dev in \
+        /dev/sd[a-z][0-9]* \
+        /dev/nvme[0-9]n[0-9]p[0-9]* \
+        /dev/mmcblk[0-9]p[0-9]* \
+        /dev/vd[a-z][0-9]* \
+        /dev/xvd[a-z][0-9]* \
+        /dev/sd[a-z] \
+        /dev/nvme[0-9]n[0-9] \
+        /dev/mmcblk[0-9] \
+        /dev/vd[a-z] \
+        /dev/xvd[a-z] \
+        /dev/sr[0-9] /dev/cdrom
+    do
+        try_medium "$dev" && return 0
+    done
+    return 1
+}
+
+elapsed=0
+while [ "$elapsed" -lt "$WAIT_SECONDS" ]; do
+    scan_media_once && break
+    if command -v mdev >/dev/null 2>&1; then
+        mdev -s >> "$LOG" 2>&1 || true
+    elif [ -x /bin/toybox ]; then
+        /bin/toybox mdev -s >> "$LOG" 2>&1 || true
+    fi
+    if [ $((elapsed % 10)) -eq 0 ]; then
+        log "waiting for physical boot media (${elapsed}/${WAIT_SECONDS}s)"
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+done
+
+[ -n "$MEDIUM" ] || fail "could not locate media containing /hardened/rootfs.sfs"
+[ -f "$SFS" ] || fail "live root image disappeared: $SFS"
+log "rootfs image=$SFS"
+
+# Some minimal initramfs/devtmpfs combinations expose loop-control but not
+# numbered loop nodes. Create a small set if Toybox can provide mknod.
+LOOP=$(losetup -f 2>/dev/null || true)
+if [ -z "$LOOP" ]; then
+    if command -v mknod >/dev/null 2>&1; then
+        MKNOD=mknod
+    elif [ -x /bin/toybox ]; then
+        MKNOD="/bin/toybox mknod"
+    else
+        MKNOD=""
+    fi
+    if [ -n "$MKNOD" ]; then
+        [ -e /dev/loop-control ] || $MKNOD /dev/loop-control c 10 237 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 16 ]; do
+            [ -e "/dev/loop$i" ] || $MKNOD "/dev/loop$i" b 7 "$i" 2>/dev/null || true
+            i=$((i + 1))
+        done
+        LOOP=$(losetup -f 2>/dev/null || true)
+    fi
+fi
+[ -n "$LOOP" ] || fail "no usable loop device"
+
+losetup -r "$LOOP" "$SFS" >> "$LOG" 2>&1 || \
+    fail "could not attach rootfs.sfs to $LOOP"
+mount -t squashfs -o ro "$LOOP" "$LOWER" >> "$LOG" 2>&1 || \
+    fail "could not mount SquashFS root"
+
+[ -x "$LOWER/sbin/init" ] || [ -x "$LOWER/usr/lib/systemd/systemd" ] || \
+    fail "SquashFS root has no executable systemd init"
+
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$RW" >> "$LOG" 2>&1 || \
+    fail "could not create writable tmpfs layer"
+mkdir -p "$RW/upper" "$RW/work"
+mount -t overlay overlay \
+    -o lowerdir="$LOWER",upperdir="$RW/upper",workdir="$RW/work" \
+    /newroot >> "$LOG" 2>&1 || fail "could not mount OverlayFS live root"
+
+INIT=/sbin/init
+[ -x "/newroot$INIT" ] || INIT=/usr/lib/systemd/systemd
+[ -x "/newroot$INIT" ] || fail "systemd is not executable in the overlay root"
+
+printf '%s\n' "$MEDIUM" > "$BASE/source-device"
+printf '%s\n' "$MODE" > "$BASE/mode"
+printf '%s\n' "$ISO_LABEL" > "$BASE/iso-label"
+
+__DEBUG_HANDOFF__
+
+log "switching to $INIT on $MEDIUM"
+if [ "${PLYMOUTH_ACTIVE:-0}" -eq 1 ] && [ -x /usr/bin/plymouth ]; then
+    /usr/bin/plymouth display-message --text="Handing off to Corbett's Hardened Linux" >/dev/null 2>&1 || true
+fi
+
+mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/run
+mount --move /proc /newroot/proc || fail "could not move /proc"
+mount --move /sys /newroot/sys || fail "could not move /sys"
+mount --move /dev /newroot/dev || fail "could not move /dev"
+mount --move /run /newroot/run || fail "could not move /run"
+
+exec switch_root /newroot "$INIT"
+
+echo "switch_root returned unexpectedly"
+sleep 8; reboot -f

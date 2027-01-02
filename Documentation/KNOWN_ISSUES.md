@@ -45,3 +45,15 @@ want these previews.
 
 A KDE-based build (`build_hardened_arch_kde_iso.py`) exists as a starting
 scaffold but has not been run or tested. It is not part of this release.
+
+## VMware Workstation 26 may show a black screen during EFI boot
+
+A tester reported a black screen with the CHL 1.10 alpha RC1 install-06
+DVD on VMware Workstation 26.0.0. The same ISO reached **Ready to install**
+in VirtualBox 7.2.12. The VMware boot menu selection was not recorded,
+and the cause remains under investigation.
+
+If this happens, note the Limine entry you selected, the last screen you
+saw, and how long you waited. Add those details and your VMware version
+to [issue #5](https://github.com/corbettknowles/Corbett-s-Hardened-Linux/issues/5).
+Redact personal information and machine identifiers from any logs.

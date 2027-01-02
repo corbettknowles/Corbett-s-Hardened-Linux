@@ -1,0 +1,4 @@
+if [ "$DEBUG_SHELL" -eq 1 ]; then
+    log "debug shell requested; type exit to continue into systemd"
+    sh
+fi

@@ -1,0 +1,17 @@
+# Repackage the maintainer's compiled CHL payload without executing target code.
+pkgname=nano
+pkgver=9.4
+pkgrel=1.1
+pkgdesc='GNU nano console editor for CHL'
+arch=('x86_64')
+url='https://www.nano-editor.org/'
+license=('GPL-3.0-or-later')
+depends=(glibc ncurses file zlib)
+backup=(etc/nanorc)
+options=('!strip' '!debug' '!lto' '!zipman' 'emptydirs' '!purge')
+source=('payload.tar')
+noextract=('payload.tar')
+sha256sums=('f8d2cd6705d641c175f66d5b010f9d0bcee488e8ee2cda17f0f7172f0411a700')
+package() {
+    bsdtar -xpf "$srcdir/payload.tar" --no-same-owner -C "$pkgdir"
+}

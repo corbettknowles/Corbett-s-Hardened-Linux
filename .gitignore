@@ -17,7 +17,10 @@
 /shell/legacy-local/
 /assets/legacy-local/
 /tests/legacy-local/
-# Compiled and downloaded artifacts are never new Git inputs.
+/.idea/
+/builder/rc4/*.py.bak
+/builder/rc4/*.py.metadata-backup-*
+# Exclude build outputs by default. Only reviewed RC1 package pairs are exceptions.
 *.iso
 *.img
 *.qcow2
@@ -41,6 +44,13 @@ CMakeFiles/
 CMakeCache.txt
 meson-private/
 meson-logs/
+# Exact signed CHL inputs. Never include the remaining package cache.
+!/Packages/nano-9.4-1.1-x86_64.pkg.tar.zst
+!/Packages/nano-9.4-1.1-x86_64.pkg.tar.zst.sig
+!/Packages/sudo-1.9.17.p2-6.1-x86_64.pkg.tar.zst
+!/Packages/sudo-1.9.17.p2-6.1-x86_64.pkg.tar.zst.sig
+!/Packages/selinux-refpolicy-2.20260922-1.1-any.pkg.tar.zst
+!/Packages/selinux-refpolicy-2.20260922-1.1-any.pkg.tar.zst.sig
 # No secrets or key storage inside the working tree.
 .gnupg/
 .ssh/
