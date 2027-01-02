@@ -7,9 +7,9 @@ boost-libs	1.93.0-1	unrecorded	absent
 breeze-cursors	6.8.4-1	unrecorded	absent
 breeze-gtk	6.8.4-1	unrecorded	absent
 breeze-icons	6.29.0-1.1	absent	6.29.0-1.1
-chl-desktop-theme	1.10-1.1	unrecorded	absent
-chl-sddm-deep-explorer	1.0-1.1	unrecorded	absent
-chl-xfce-defaults	1.10-1.1	unrecorded	absent
+chl-desktop-theme	1.10-1.2	unrecorded	absent
+chl-sddm-deep-explorer	1.0-1.2	unrecorded	absent
+chl-xfce-defaults	1.10-1.2	unrecorded	absent
 chromium	159.0.8154.112-1	unrecorded	absent
 cifs-utils	7.9-1	unrecorded	absent
 dconf	51.0-1	0.49.0-1	51.0-1

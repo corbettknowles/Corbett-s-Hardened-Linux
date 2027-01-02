@@ -1,10 +1,9 @@
 f3d77260c868d418288e5cb666ca3c6a692eaa7ba316a367fffde6815b7fce8a  usr/share/backgrounds/chl/CHL-Deep-Space-Explorer.png
 b42f55f0a28909c81c2a30422cabadfe721ced4d270ffff2c44eac4e99ca5369  usr/share/color-schemes/CHL-Graphite.colors
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  usr/share/licenses/chl-desktop-theme/COPYING
+69dfb6454d8294d08c0a327876c612cba9a957b7e469dc6ca537d65bb5ac30bc  usr/share/licenses/chl-desktop-theme/NOTICE
 7034e452509dea56566407e67d1ef0f62c7c23c2514ecb2d28f43245894b7575  usr/share/licenses/chl-desktop-theme/xfwm4-AUTHORS
 e1aa57b16350b3f421e49bd8b9401252d2b667616def1718c72576286249ae4f  usr/share/licenses/chl-desktop-theme/xfwm4-COPYING
-e795d7ea4d24851d38740483f1a180c8c724f0c71b094b41ba03fa3c1eef5da2  usr/share/themes/CHL-Graphite-Transparent/gtk-3.0/gtk.css
-ca165b2dbb741e65007c8c01718f24f0bbdd77ef8f012e6629496f7ff2de886b  usr/share/themes/CHL-Graphite-Transparent/gtk-4.0/gtk.css
-9a809d5536a3202907335dfee0152a06b51933f3604a209d2c27a1416da0403c  usr/share/themes/CHL-Graphite-Transparent/index.theme
 fc35d2ed9ca1e50646324c6c7970172ba6a763adc2c0b46542c416b58ece2e6b  usr/share/themes/CHL-Graphite/gtk-3.0/gtk.css
 ca165b2dbb741e65007c8c01718f24f0bbdd77ef8f012e6629496f7ff2de886b  usr/share/themes/CHL-Graphite/gtk-4.0/gtk.css
 6dcbcc30cbf830a96a9d818925d41b7496d1760e46b9d9ed7658a0519ad4a6d1  usr/share/themes/CHL-Graphite/index.theme
@@ -131,3 +130,6 @@ a8d414ffe9543bdd0c3369e2155be1f9f60de69836fae70c5017d8e856adb5e1  usr/share/them
 883af521f43d33833f3e2dd09ab755b8795f0e5ca31f9ef7ae6975d881e1300f  usr/share/themes/CHL-Graphite/xfwm4/top-right-active.xpm
 3d076a6b50ebe52f3434f1a5cb7b630c62a99a8c8e94c20248b33d20e023b10d  usr/share/themes/CHL-Graphite/xfwm4/top-right-inactive.png
 e46e612e8be2de8c272519b066fe64d4485ed588ec2a8f895e7d805aace1d29e  usr/share/themes/CHL-Graphite/xfwm4/top-right-inactive.xpm
+e795d7ea4d24851d38740483f1a180c8c724f0c71b094b41ba03fa3c1eef5da2  usr/share/themes/CHL-Graphite-Transparent/gtk-3.0/gtk.css
+ca165b2dbb741e65007c8c01718f24f0bbdd77ef8f012e6629496f7ff2de886b  usr/share/themes/CHL-Graphite-Transparent/gtk-4.0/gtk.css
+9a809d5536a3202907335dfee0152a06b51933f3604a209d2c27a1416da0403c  usr/share/themes/CHL-Graphite-Transparent/index.theme

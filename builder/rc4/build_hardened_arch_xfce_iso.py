@@ -668,8 +668,14 @@ _RC4_DEFAULT_HASHES = {'etc/environment.d/90-hardened-accessibility.conf': 'f1cf
  'usr/share/icons/hicolor/256x256/apps/hardened-start.png': 'b85a8dbe8db78afd53f97492640007f92de8da9fd87f7a3b9cebf57a26ac0cb9',
  'usr/share/icons/hicolor/48x48/apps/hardened-start.png': '7c6745e9289feab909f26f206525c0463a5ebf275f05982219b29f5f52181c4f',
  'usr/share/icons/hicolor/64x64/apps/hardened-start.png': 'e29212d574bbb1f354274bf128c1475bfb87ef916dfc4f9252e8175ca8505ac2',
+ 'usr/share/licenses/chl-desktop-theme/COPYING': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+ 'usr/share/licenses/chl-desktop-theme/NOTICE': '69dfb6454d8294d08c0a327876c612cba9a957b7e469dc6ca537d65bb5ac30bc',
  'usr/share/licenses/chl-desktop-theme/xfwm4-AUTHORS': '7034e452509dea56566407e67d1ef0f62c7c23c2514ecb2d28f43245894b7575',
  'usr/share/licenses/chl-desktop-theme/xfwm4-COPYING': 'e1aa57b16350b3f421e49bd8b9401252d2b667616def1718c72576286249ae4f',
+ 'usr/share/licenses/chl-sddm-deep-explorer/COPYING': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+ 'usr/share/licenses/chl-sddm-deep-explorer/NOTICE': '42a52a7944c95db299b0179c640456deb4a0af995fbdffd03cfa4663f092de01',
+ 'usr/share/licenses/chl-xfce-defaults/COPYING': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+ 'usr/share/licenses/chl-xfce-defaults/NOTICE': '1327031b28edc6b13c15cf98b6771a0f365a04dcf34edf7e9d3a0bd33ab40471',
  'usr/share/pixmaps/hardened-start.png': 'e29212d574bbb1f354274bf128c1475bfb87ef916dfc4f9252e8175ca8505ac2',
  'usr/share/sddm/themes/chl-deep-explorer/Main.qml': 'fbab88891497bf64112ff1b00418033959a21e03eb121e092ecd527239c621b6',
  'usr/share/sddm/themes/chl-deep-explorer/assets/CHL-Deep-Space-Explorer.webp': 'c98bce8e410cbf82190aff0330e66eb0d65cc8193ae855418ca238f265b445fa',
@@ -903,8 +909,14 @@ _RC4_DESKTOP_OWNERS = {'etc/environment.d/90-hardened-accessibility.conf': 'chl-
  'usr/share/icons/hicolor/256x256/apps/hardened-start.png': 'chl-xfce-defaults',
  'usr/share/icons/hicolor/48x48/apps/hardened-start.png': 'chl-xfce-defaults',
  'usr/share/icons/hicolor/64x64/apps/hardened-start.png': 'chl-xfce-defaults',
+ 'usr/share/licenses/chl-desktop-theme/COPYING': 'chl-desktop-theme',
+ 'usr/share/licenses/chl-desktop-theme/NOTICE': 'chl-desktop-theme',
  'usr/share/licenses/chl-desktop-theme/xfwm4-AUTHORS': 'chl-desktop-theme',
  'usr/share/licenses/chl-desktop-theme/xfwm4-COPYING': 'chl-desktop-theme',
+ 'usr/share/licenses/chl-sddm-deep-explorer/COPYING': 'chl-sddm-deep-explorer',
+ 'usr/share/licenses/chl-sddm-deep-explorer/NOTICE': 'chl-sddm-deep-explorer',
+ 'usr/share/licenses/chl-xfce-defaults/COPYING': 'chl-xfce-defaults',
+ 'usr/share/licenses/chl-xfce-defaults/NOTICE': 'chl-xfce-defaults',
  'usr/share/pixmaps/hardened-start.png': 'chl-xfce-defaults',
  'usr/share/polkit-1/actions/org.xfce.power.policy': 'xfce4-power-manager',
  'usr/share/sddm/themes/chl-deep-explorer/Main.qml': 'chl-sddm-deep-explorer',
@@ -1056,9 +1068,9 @@ _RC4_COMMON_VERSIONS = {'adwaita-cursors': '51.0-1',
  'breeze-cursors': '6.8.4-1',
  'breeze-gtk': '6.8.4-1',
  'breeze-icons': '6.29.0-1.1',
- 'chl-desktop-theme': '1.10-1.1',
- 'chl-sddm-deep-explorer': '1.0-1.1',
- 'chl-xfce-defaults': '1.10-1.1',
+ 'chl-desktop-theme': '1.10-1.2',
+ 'chl-sddm-deep-explorer': '1.0-1.2',
+ 'chl-xfce-defaults': '1.10-1.2',
  'chromium': '159.0.8154.112-1',
  'cifs-utils': '7.9-1',
  'dconf': '51.0-1',
@@ -1135,9 +1147,9 @@ _RC4_COMMON_VERSIONS = {'adwaita-cursors': '51.0-1',
 _RC4_CATALOG = {'boost-libs': ('1.93.0-1', 'b74a29795b24591cad043a88c8a29edbb4c436a5a848f7c62a4b4c002df18ef6'),
  'breeze-cursors': ('6.8.4-1', 'ba30993539dfaba493e59a568aa4a7ebe3fcf0c944b900112376d13a4f6dc1fa'),
  'breeze-gtk': ('6.8.4-1', '32ab1b282ebacba3f8f4a98442b48fd1f90693df86aa2cc66dc5600b23a1257e'),
- 'chl-desktop-theme': ('1.10-1.1', 'b49bb9a4eaada2482dcd3832966185128cd69b868cdc55f2a97ea250a892b6ff'),
- 'chl-sddm-deep-explorer': ('1.0-1.1', '7f8ff234ea97dd4f5c53c99d7f1cc46ff5ed412a9afd806b5ba3ddfba990e5ad'),
- 'chl-xfce-defaults': ('1.10-1.1', '4b0329bcd65d05e5df24020918be80cd8e8002b038bacbea409245359c2935af'),
+ 'chl-desktop-theme': ('1.10-1.2', '4db29e89f78907e69ac8b61c4b04c9c54b196029d3ac7d4e8166d8b5e6807978'),
+ 'chl-sddm-deep-explorer': ('1.0-1.2', 'db2c0fad700ee074ba9a94849c6239c5abfadd185f2af1467312e05738a25583'),
+ 'chl-xfce-defaults': ('1.10-1.2', '2a312961065ba52c3a365e88949b3a1482f1b01ce58b68cecc89f1347cb93543'),
  'chromium': ('159.0.8154.112-1', '51e132066ec93db8fbdd4e3367fb4c6bb54559da31d4de9312184129c1a4158f'),
  'cifs-utils': ('7.9-1', '086befab80425b7d08a7029ae3b4dcb1c97d98d4f27d3e090ab403a9e999c26e'),
  'exo': ('4.21.1-1.1', 'bee086f56c50e5c6b6b9ce1bfc4cce2d58946318d73eb98538a055f74c382c33'),
@@ -1260,7 +1272,11 @@ _RC4_POLICY_PINS = {
     _RC4_FC + ".subs_dist": "1d1f6fab65832ab76056ae0b22d6bf99a622e3c9bd7a88327d2612c24cd27cbd",
 }
 _CHL_SIGNER = "0E5194BE7FA32170FF43B481DE49BCEA33F64DB6"
-_CHL_ARCH = {"selinux-refpolicy": "any", "sudo": "x86_64", "nano": "x86_64"}
+# Desktop releases include the reviewed code, artwork and license notices.
+_CHL_ARCH = {
+    "selinux-refpolicy": "any", "sudo": "x86_64", "nano": "x86_64",
+    "chl-desktop-theme": "any", "chl-sddm-deep-explorer": "any", "chl-xfce-defaults": "any",
+}
 
 
 def _rc4_policy_tree(root):
@@ -1281,7 +1297,7 @@ def _rc4_chl_identity(name, filename, status):
     """Require the CHL signing identity in addition to gpgv success."""
     if name not in _CHL_ARCH:
         return
-    version = _RC4_LOCK[name][0]
+    version = (_RC4_CATALOG if name in _RC4_CATALOG else _RC4_LOCK)[name][0]
     signers = [line.split()[-1] for line in status.splitlines()
                if line.startswith(b"[GNUPG:] VALIDSIG ")]
     if (filename != f"{name}-{version}-{_CHL_ARCH[name]}.pkg.tar.zst"

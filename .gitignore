@@ -51,6 +51,12 @@ meson-logs/
 !/Packages/sudo-1.9.17.p2-6.1-x86_64.pkg.tar.zst.sig
 !/Packages/selinux-refpolicy-2.20260922-1.1-any.pkg.tar.zst
 !/Packages/selinux-refpolicy-2.20260922-1.1-any.pkg.tar.zst.sig
+!/Packages/chl-desktop-theme-1.10-1.2-any.pkg.tar.zst
+!/Packages/chl-desktop-theme-1.10-1.2-any.pkg.tar.zst.sig
+!/Packages/chl-sddm-deep-explorer-1.0-1.2-any.pkg.tar.zst
+!/Packages/chl-sddm-deep-explorer-1.0-1.2-any.pkg.tar.zst.sig
+!/Packages/chl-xfce-defaults-1.10-1.2-any.pkg.tar.zst
+!/Packages/chl-xfce-defaults-1.10-1.2-any.pkg.tar.zst.sig
 # No secrets or key storage inside the working tree.
 .gnupg/
 .ssh/

@@ -1,4 +1,6 @@
 002490c6c8fdda94cc395cc034c652f082f1ad7aad042b5ff8f97abbf30ac1aa  usr/lib/sddm/sddm.conf.d/zz-chl-deep-explorer.conf
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  usr/share/licenses/chl-sddm-deep-explorer/COPYING
+42a52a7944c95db299b0179c640456deb4a0af995fbdffd03cfa4663f092de01  usr/share/licenses/chl-sddm-deep-explorer/NOTICE
 fbab88891497bf64112ff1b00418033959a21e03eb121e092ecd527239c621b6  usr/share/sddm/themes/chl-deep-explorer/Main.qml
 c98bce8e410cbf82190aff0330e66eb0d65cc8193ae855418ca238f265b445fa  usr/share/sddm/themes/chl-deep-explorer/assets/CHL-Deep-Space-Explorer.webp
 5a548436be8af570395687b532f8aa10d0f0c3e9b5a8ead962ebca09dcaa1748  usr/share/sddm/themes/chl-deep-explorer/metadata.desktop

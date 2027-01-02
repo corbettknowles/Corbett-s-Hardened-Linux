@@ -1,0 +1,18 @@
+CHL desktop package
+chl-xfce-defaults
+
+SPDX-License-Identifier: GPL-3.0-only
+
+Corbett Knowles licenses the original CHL code, configuration and artwork
+listed below under version 3 only of the GNU General Public License, to the
+extent of the rights he can grant. See COPYING for the complete terms.
+
+Original first-login and accessibility scripts, launchers, panel settings
+and desktop configuration. The hardened-start.png logo in all packaged
+sizes and its pixmap copy are included.
+
+Unless otherwise credited, Corbett Knowles drafted the designs and directed
+AI tools to generate the CHL artwork and wallpapers. The CHL name and logos
+identify the project. This copyright license grants no trademark rights.
+
+Existing third-party licenses and attribution remain in effect.

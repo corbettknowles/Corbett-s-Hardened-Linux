@@ -1,0 +1,19 @@
+CHL desktop package
+chl-desktop-theme
+
+SPDX-License-Identifier: GPL-3.0-only
+
+Corbett Knowles licenses the original CHL code, configuration and artwork
+listed below under version 3 only of the GNU General Public License, to the
+extent of the rights he can grant. See COPYING for the complete terms.
+
+Original Graphite styles, color schemes and theme configuration.
+Desktop wallpaper CHL-Deep-Space-Explorer.png.
+
+Unless otherwise credited, Corbett Knowles drafted the designs and directed
+AI tools to generate the CHL artwork and wallpapers. The CHL name and logos
+identify the project. This copyright license grants no trademark rights.
+
+Existing third-party licenses and attribution remain in effect.
+XFWM4 window decorations retain GPL-2.0-or-later. See xfwm4-AUTHORS
+and xfwm4-COPYING for credits and terms.

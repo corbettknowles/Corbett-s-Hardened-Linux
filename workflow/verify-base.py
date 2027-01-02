@@ -4,7 +4,7 @@ for a,b,digest in json.loads(Path(sys.argv[1]).read_text()):
     # The public RC1 builder includes RC1 branding and offline SELinux label verification.
     expected = digest
     if digest == "b4cf4242c1703abb6943d2addbe8b4ff8b1dbce7cbab33b003f9f8f6e7c0fcb3":
-        expected = "360767a18b6cbd10db07ce5eca944380905c43121d8a4ada6803ec7d15ad5cca"
+        expected = "237971a19809f9219d853bfa742e59f430bca41256182ffb47ff862cf1465b94"
     for name, required in ((a, digest), (b, expected)):
         p=Path(name)
         if p.resolve()!=p or hashlib.sha256(p.read_bytes()).hexdigest()!=required:

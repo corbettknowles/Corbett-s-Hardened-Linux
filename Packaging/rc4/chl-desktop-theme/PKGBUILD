@@ -1,14 +1,15 @@
 pkgname=chl-desktop-theme
 pkgver=1.10
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='CHL Graphite desktop artwork and themes'
 arch=('any')
-license=('LicenseRef-CHL-Review' 'GPL-2.0-or-later')
+license=('GPL-3.0-only' 'GPL-2.0-or-later')
 depends=('gtk3' 'breeze-gtk' 'breeze-icons' 'breeze-cursors' 'noto-fonts' 'ttf-dejavu' 'ttf-liberation' 'fontconfig' 'librsvg' 'xfwm4')
 options=('!strip' '!debug' '!emptydirs')
+# Recreate this exact payload with ../desktop-payload.py before running makepkg.
 source=('payload.tar')
 noextract=('payload.tar')
-sha256sums=('856d3bfc2197fee5934d49f6211fa851ec54b9d69665f95e43cf09dcbacfe6f1')
+sha256sums=('26867ef0da0f8d7d7af4d9f5ae358a45ba405a34367f4e2e0f8229a6ae0669df')
 package() {
     bsdtar -xf "$srcdir/payload.tar" -C "$pkgdir" --no-same-owner || return 1
 }

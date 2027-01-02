@@ -1,6 +1,7 @@
 """Offline CHL regression tests. No privileged calls, actual disks or guest programs."""
 
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -937,6 +938,41 @@ class DecemberPolicyTests(unittest.TestCase):
             check("other", "etc/selinux/refpolicy/seusers", {})
         with self.assertRaises(builder["BuildError"]):
             check("selinux-refpolicy", "etc/selinux/refpolicy/policy/policy.39", {})
+
+
+
+class DesktopLicenseTests(unittest.TestCase):
+    def test_notices_match_builder_and_rendered_pins(self):
+        for name in ("chl-desktop-theme", "chl-sddm-deep-explorer", "chl-xfce-defaults"):
+            recipe = ROOT_DIR / "Packaging/rc4" / name
+            text = (recipe / "PKGBUILD").read_text()
+            self.assertIn("license=('GPL-3.0-only'", text)
+            self.assertNotIn("LicenseRef-CHL-Review", text)
+            for filename in ("COPYING", "NOTICE"):
+                key = f"usr/share/licenses/{name}/{filename}"
+                data = (recipe / "files" / key).read_bytes()
+                if filename == "COPYING":
+                    self.assertEqual(data, (ROOT_DIR / "LICENSE").read_bytes())
+                else:
+                    self.assertIn(b"SPDX-License-Identifier: GPL-3.0-only", data)
+                for source in (builder, guest):
+                    self.assertEqual(source["_RC4_DESKTOP_OWNERS"][key], name)
+                    self.assertEqual(source["_RC4_DEFAULT_HASHES"][key], hashlib.sha256(data).hexdigest())
+
+    def test_desktop_archive_identity(self):
+        for name in ("chl-desktop-theme", "chl-sddm-deep-explorer", "chl-xfce-defaults"):
+            version, digest = builder["_RC4_CATALOG"][name]
+            self.assertEqual(version, builder["_RC4_COMMON_VERSIONS"][name])
+            filename = f"{name}-{version}-any.pkg.tar.zst"
+            signer = b"[GNUPG:] VALIDSIG " + builder["_CHL_SIGNER"].encode()
+            builder["_rc4_chl_identity"](name, filename, signer)
+            builder["_rc4_release"](name, version, digest)
+            with self.assertRaises(builder["BuildError"]):
+                builder["_rc4_chl_identity"](name, filename, b"[GNUPG:] VALIDSIG " + b"0"*40)
+            with self.assertRaises(builder["BuildError"]):
+                builder["_rc4_release"](name, version, "0"*64)
+            with self.assertRaises(builder["BuildError"]):
+                builder["_rc4_release"](name, version.rsplit("-", 1)[0] + "-1.1", digest)
 
 
 if __name__ == "__main__":
